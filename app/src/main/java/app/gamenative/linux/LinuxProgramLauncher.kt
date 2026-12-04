@@ -125,6 +125,8 @@ object LinuxProgramLauncher {
             put("TZ", TimeZone.getDefault().id)
             // Toolkits refuse to start without a runtime dir and otherwise warn on every launch.
             put("XDG_RUNTIME_DIR", "/tmp")
+            // apt/less exit via smcup/rmcup clears the main buffer on this Xterm; -X skips that.
+            put("LESS", "FRX")
             if (hasDisplay) {
                 put("DISPLAY", ":0")
                 putAll(mesaEnv())
