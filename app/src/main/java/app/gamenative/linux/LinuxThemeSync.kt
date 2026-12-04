@@ -95,7 +95,8 @@ object LinuxThemeSync {
         applyToRootfs(context)
         LinuxProgramLauncher.exec(
             context = context,
-            argv = "/bin/sh -c '/usr/bin/pkill -HUP xsettingsd || true'",
+            // Quoted -c body; HostnsLauncher.tokenize must keep it as one argument.
+            argv = "/bin/sh -c 'pkill -HUP xsettingsd || true'",
             extraEnv = emptyMap(),
             displaySocketDir = null,
             rootfs = LinuxRootfs.rootfsDir(context),

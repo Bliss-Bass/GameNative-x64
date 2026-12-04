@@ -165,8 +165,32 @@ object HostnsLauncher {
         Timber.w(it, "[HostnsLauncher]: daemon probe failed")
     }.getOrNull()
 
-    private fun tokenize(argv: String): List<String> =
-        argv.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    /**
+     * Split an argv string into tokens, honouring simple single/double quotes so
+     * `/bin/sh -c 'pkill -HUP xsettingsd || true'` stays one `-c` argument. Naive
+     * whitespace split was feeding `pkill` broken argv and logging "Unterminated quoted string".
+     */
+    internal fun tokenize(argv: String): List<String> {
+        val out = ArrayList<String>()
+        val cur = StringBuilder()
+        var inSingle = false
+        var inDouble = false
+        for (c in argv.trim()) {
+            when {
+                c == '\'' && !inDouble -> inSingle = !inSingle
+                c == '"' && !inSingle -> inDouble = !inDouble
+                c.isWhitespace() && !inSingle && !inDouble -> {
+                    if (cur.isNotEmpty()) {
+                        out.add(cur.toString())
+                        cur.clear()
+                    }
+                }
+                else -> cur.append(c)
+            }
+        }
+        if (cur.isNotEmpty()) out.add(cur.toString())
+        return out
+    }
 
     private fun distroIdFor(rootfs: File, context: Context): String {
         val ubuntu = LinuxRootfs.rootfsDir(context).absolutePath
