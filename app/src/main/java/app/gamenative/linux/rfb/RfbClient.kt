@@ -32,6 +32,9 @@ class RfbClient(
 
         /** The desktop changed size; the framebuffer has been reallocated. */
         fun onResize(width: Int, height: Int)
+
+        /** Guest clipboard text (classic ServerCutText, Latin-1). */
+        fun onServerCutText(text: String) {}
     }
 
     private lateinit var socket: Socket
@@ -163,6 +166,13 @@ class RfbClient(
         return ByteArray(length).also { input.readFully(it) }.decodeToString()
     }
 
+    /** Classic RFB cut-text payloads are ISO-8859-1, not UTF-8. */
+    private fun readLatin1String(): String {
+        val length = input.readInt()
+        if (length !in 0..MAX_STRING) throw IOException("Implausible cut-text length $length")
+        return String(ByteArray(length).also { input.readFully(it) }, Charsets.ISO_8859_1)
+    }
+
     private fun allocate(width: Int, height: Int) {
         this.width = width
         this.height = height
@@ -199,7 +209,7 @@ class RfbClient(
             MSG_BELL -> Unit
             MSG_SERVER_CUT_TEXT -> {
                 input.skipBytes(3)
-                readString()
+                observer?.onServerCutText(readLatin1String())
             }
             else -> throw IOException("Unknown server message type $type")
         }
@@ -322,6 +332,22 @@ class RfbClient(
     }
 
     /**
+     * Pushes [text] into the guest clipboard (classic ClientCutText).
+     * RFB 3.8 cut-text is Latin-1; characters outside that range become '?'.
+     */
+    fun sendClientCutText(text: String) {
+        if (!isConnected) return
+        val bytes = text.toByteArray(Charsets.ISO_8859_1)
+        synchronized(writeLock) {
+            output.writeByte(MSG_CLIENT_CUT_TEXT)
+            output.write(ByteArray(3))
+            output.writeInt(bytes.size)
+            output.write(bytes)
+            output.flush()
+        }
+    }
+
+    /**
      * Asks the server to resize the desktop. The reply arrives as a rectangle in a later
      * update, so callers should keep pumping rather than wait here.
      */
@@ -359,6 +385,7 @@ class RfbClient(
         private const val MSG_SET_COLOUR_MAP = 1
         private const val MSG_BELL = 2
         private const val MSG_SERVER_CUT_TEXT = 3
+        private const val MSG_CLIENT_CUT_TEXT = 6
 
         private const val ENCODING_RAW = 0
         private const val ENCODING_COPY_RECT = 1

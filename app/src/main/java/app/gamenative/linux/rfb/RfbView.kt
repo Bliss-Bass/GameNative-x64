@@ -1,11 +1,15 @@
 package app.gamenative.linux.rfb
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -91,6 +95,18 @@ class RfbView(
     private sealed interface InputEvent {
         data class Pointer(val x: Int, val y: Int, val mask: Int, val coalescable: Boolean) : InputEvent
         data class Key(val keysym: Int, val down: Boolean) : InputEvent
+        data class CutText(val text: String) : InputEvent
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val clipboard = context.getSystemService(ClipboardManager::class.java)
+
+    /** Last text we pushed either way; skips ClientCutText echo when we own the change. */
+    @Volatile
+    private var lastClipboardText: String? = null
+
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        pushAndroidClipboardToGuest()
     }
 
     init {
@@ -121,6 +137,7 @@ class RfbView(
         // reported as the session failing.
         stopping = true
         running = false
+        unregisterClipboardBridge()
         client.close()
         inputQueue.clear()
         thread?.join(1_000)
@@ -153,6 +170,7 @@ class RfbView(
                 when (event) {
                     is InputEvent.Pointer -> client.sendPointer(event.x, event.y, event.mask)
                     is InputEvent.Key -> client.sendKey(event.keysym, event.down)
+                    is InputEvent.CutText -> client.sendClientCutText(event.text)
                 }
             }.onFailure { if (!stopping) Timber.w(it, "[RfbView]: input write failed") }
         }
@@ -166,6 +184,7 @@ class RfbView(
                 isDaemon = true
                 start()
             }
+            mainHandler.post { registerClipboardBridge() }
             resizeBuffers(client.width, client.height)
             client.requestUpdate(false)
             var nextRequestAtNs = 0L
@@ -223,6 +242,38 @@ class RfbView(
         // The update carrying a new size carries no pixels, so the screen is stale until
         // a full one is asked for.
         needsFullUpdate = true
+    }
+
+    override fun onServerCutText(text: String) {
+        if (text == lastClipboardText) return
+        lastClipboardText = text
+        mainHandler.post {
+            runCatching {
+                clipboard?.setPrimaryClip(ClipData.newPlainText("linux", text))
+            }.onFailure { Timber.w(it, "[RfbView]: Android clipboard set failed") }
+        }
+    }
+
+    private fun registerClipboardBridge() {
+        val cm = clipboard ?: return
+        runCatching { cm.removePrimaryClipChangedListener(clipListener) }
+        cm.addPrimaryClipChangedListener(clipListener)
+        pushAndroidClipboardToGuest()
+    }
+
+    private fun unregisterClipboardBridge() {
+        runCatching { clipboard?.removePrimaryClipChangedListener(clipListener) }
+        lastClipboardText = null
+    }
+
+    private fun pushAndroidClipboardToGuest() {
+        if (!client.isConnected) return
+        val text = runCatching {
+            clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull() ?: return
+        if (text.isEmpty() || text == lastClipboardText) return
+        lastClipboardText = text
+        submit(InputEvent.CutText(text))
     }
 
     private fun resizeBuffers(width: Int, height: Int) {
