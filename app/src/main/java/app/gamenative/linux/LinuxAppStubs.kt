@@ -36,10 +36,18 @@ object LinuxAppStubs {
      * root of its window's task, so GameNative launches through it; an older one hands straight
      * back to MainActivity, and launching through it would loop. From 3 the task goes with the
      * window, so desktop mode cannot relaunch an emptied one when its desk comes forward.
+     * From 4 stubs carry [META_LAUNCH_MODE] for SmartDock per-package windowing.
      */
     const val META_FORMAT = "app.gamenative.stub.FORMAT"
-    const val STUB_FORMAT = 3
+    const val STUB_FORMAT = 4
     const val ROOTED_FORMAT = 2
+
+    /**
+     * SmartDock launch mode for this stub (`standard` / freeform, `maximized`, `fullscreen`, …).
+     * Linux apps default to windowed so they sit beside the dock rather than covering it.
+     */
+    const val META_LAUNCH_MODE = "app.gamenative.stub.LAUNCH_MODE"
+    const val LAUNCH_MODE_STANDARD = "standard"
 
     private const val STUB_INSTALLER_PACKAGE = "app.gamenative.stubinstaller"
 
@@ -67,6 +75,7 @@ object LinuxAppStubs {
             app.entryId,
             // Republishes every stub built for an older trampoline behaviour.
             format.toString(),
+            LAUNCH_MODE_STANDARD,
             app.iconPath.orEmpty(),
             icon?.length()?.toString().orEmpty(),
             icon?.lastModified()?.toString().orEmpty(),
@@ -98,6 +107,7 @@ object LinuxAppStubs {
                     META_ARGV to app.launchArgv,
                     META_ENTRY_ID to app.entryId,
                     META_FORMAT to STUB_FORMAT.toString(),
+                    META_LAUNCH_MODE to LAUNCH_MODE_STANDARD,
                 ),
                 iconPng = iconPng(context, app),
             ).getOrThrow()
