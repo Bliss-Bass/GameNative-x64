@@ -13,16 +13,21 @@ import timber.log.Timber
 /**
  * The desktops the "Linux desktop" window can run, and which one it runs.
  *
- * Openbox is the default because it is small and is already part of Ubuntu's graphical session;
- * the rest are full desktops someone may already know, installed on request into whichever distro
- * they pick. Those run over Xtigervnc: the Android X server lacks the extensions a compositing
- * window manager probes for, and openbox already crashes there.
+ * The picker lists whatever is installed: Ubuntu's built-in Openbox session, plus every
+ * `/usr/share/xsessions/*.desktop` (and `/usr/local/share/xsessions`) in the distro. Optional
+ * [Session] packs remain only as one-tap installs for common desktops; they are not a second
+ * parallel picker.
  *
- * None of them may start systemd or a compositor: there is no init under PRoot, and a compositor
- * has no GPU path through RFB. Each session is adapted for that before it starts ([prepare]).
+ * Full desktops run over Xtigervnc: the Android X server lacks the extensions a compositing
+ * window manager probes for. None of them may start systemd or a compositor: there is no init
+ * under PRoot, and a compositor has no GPU path through RFB ([prepare] / [prepareEntry]).
  */
 object LinuxDesktopSessions {
 
+    /**
+     * One-tap install packs for common desktops. The live picker uses [DesktopEntry] discovery
+     * instead of this enum.
+     */
     enum class Session(
         val id: String,
         val displayName: String,
@@ -42,11 +47,30 @@ object LinuxDesktopSessions {
         }
     }
 
-    /** What the session window opens: [distroId]'s rootfs running [session]. */
-    data class Target(val distroId: String, val session: Session) {
-        /** Whether this is the original desktop, which keeps the user's display backend choice. */
-        val isBuiltIn: Boolean get() = distroId == LinuxDistroCatalog.UBUNTU && session == Session.OPENBOX
+    /**
+     * A desktop the user can open: either Ubuntu's built-in Openbox path, or a discovered
+     * xsessions entry (Plasma, Xfce, MATE, a custom `.desktop`, …).
+     */
+    data class DesktopEntry(
+        val id: String,
+        val displayName: String,
+        /** Guest command from the `.desktop` Exec= line; null for built-in Openbox. */
+        val exec: String?,
+        val isBuiltInOpenbox: Boolean = false,
+    ) {
+        companion object {
+            val OPENBOX = DesktopEntry("openbox", "Openbox", exec = null, isBuiltInOpenbox = true)
+        }
     }
+
+    /** What the session window opens: [distroId]'s rootfs running [entry]. */
+    data class Target(val distroId: String, val entry: DesktopEntry) {
+        /** Whether this is the original desktop, which keeps the user's display backend choice. */
+        val isBuiltIn: Boolean
+            get() = distroId == LinuxDistroCatalog.UBUNTU && entry.isBuiltInOpenbox
+    }
+
+    private val XSESSIONS_DIRS = listOf("usr/share/xsessions", "usr/local/share/xsessions")
 
     private const val PREFS = "linux_desktop_sessions"
     private const val KEY_DISTRO = "distro"
@@ -110,14 +134,46 @@ object LinuxDesktopSessions {
         prefs(context).edit().putString(KEY_DISTRO, distroId).apply()
     }
 
-    /** [distroId]'s session: the user's choice while it is installed, else Openbox. */
+    /** [distroId]'s session pack id while that pack is installed; used by install helpers. */
     fun selected(context: Context, distroId: String): Session =
         Session.byId(prefs(context).getString(sessionKey(distroId), null))
             ?.takeIf { isInstalled(context, distroId, it) }
             ?: Session.OPENBOX
 
     fun select(context: Context, distroId: String, session: Session) {
-        prefs(context).edit().putString(sessionKey(distroId), session.id).apply()
+        selectEntry(context, distroId, session.id)
+    }
+
+    /** Installed desktops for [distroId]: Ubuntu's built-in Openbox plus xsessions. */
+    fun installedEntries(context: Context, distroId: String): List<DesktopEntry> {
+        val out = linkedMapOf<String, DesktopEntry>()
+        if (distroId == LinuxDistroCatalog.UBUNTU && LinuxRootfs.hasDisplaySession(context)) {
+            out[DesktopEntry.OPENBOX.id] = DesktopEntry.OPENBOX
+        }
+        val rootfs = LinuxDistros.installedRootfs(context, distroId) ?: return out.values.toList()
+        for (rel in XSESSIONS_DIRS) {
+            val dir = File(rootfs, rel)
+            if (!dir.isDirectory) continue
+            dir.listFiles()?.sortedBy { it.name }?.forEach { file ->
+                if (!file.isFile || !file.name.endsWith(".desktop")) return@forEach
+                parseXsession(file)?.let { out.putIfAbsent(it.id, it) }
+            }
+        }
+        return out.values.toList()
+    }
+
+    /** [distroId]'s chosen desktop while it is still installed, else the first available entry. */
+    fun selectedEntry(context: Context, distroId: String): DesktopEntry {
+        val installed = installedEntries(context, distroId)
+        val preferred = prefs(context).getString(sessionKey(distroId), null)
+        return installed.firstOrNull { it.id == preferred }
+            ?: installed.firstOrNull { it.isBuiltInOpenbox }
+            ?: installed.firstOrNull()
+            ?: DesktopEntry.OPENBOX
+    }
+
+    fun selectEntry(context: Context, distroId: String, entryId: String) {
+        prefs(context).edit().putString(sessionKey(distroId), entryId).apply()
     }
 
     /** Drops [distroId]'s desktop choices once it is removed, so a reinstall starts from the defaults. */
@@ -131,7 +187,7 @@ object LinuxDesktopSessions {
 
     fun target(context: Context): Target {
         val distroId = desktopDistro(context)
-        return Target(distroId, selected(context, distroId))
+        return Target(distroId, selectedEntry(context, distroId))
     }
 
     fun isInstalled(context: Context, distroId: String, session: Session): Boolean {
@@ -141,6 +197,42 @@ object LinuxDesktopSessions {
         val rootfs = LinuxDistros.installedRootfs(context, distroId) ?: return false
         return File(rootfs, session.binary).exists() && X_SERVERS.any { File(rootfs, it).exists() }
     }
+
+    fun isEntryAvailable(context: Context, distroId: String, entry: DesktopEntry): Boolean =
+        installedEntries(context, distroId).any { it.id == entry.id }
+
+    private fun parseXsession(file: File): DesktopEntry? {
+        var name: String? = null
+        var exec: String? = null
+        var hidden = false
+        var noDisplay = false
+        try {
+            file.bufferedReader().useLines { lines ->
+                for (raw in lines) {
+                    val line = raw.trim()
+                    when {
+                        line.startsWith("#") || line.isEmpty() || line.startsWith("[") -> Unit
+                        line.startsWith("Name=") && !line.startsWith("Name[") ->
+                            name = line.substringAfter('=').trim().ifEmpty { null }
+                        line.startsWith("Exec=") ->
+                            exec = stripDesktopFieldCodes(line.substringAfter('=').trim()).ifEmpty { null }
+                        line.equals("Hidden=true", ignoreCase = true) -> hidden = true
+                        line.equals("NoDisplay=true", ignoreCase = true) -> noDisplay = true
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            Timber.w(e, "Failed reading xsession %s", file)
+            return null
+        }
+        if (hidden || noDisplay || exec == null) return null
+        val id = file.name.removeSuffix(".desktop")
+        return DesktopEntry(id = id, displayName = name ?: id, exec = exec)
+    }
+
+    /** Drop FreeDesktop Exec field codes (`%f`, `%U`, …) so the command is shell-safe. */
+    private fun stripDesktopFieldCodes(exec: String): String =
+        exec.replace(Regex("""%(?:[fFuUdDnNickvm]|%[a-zA-Z])"""), "").trim()
 
     /** Installs [session] into [distroId], with the X server and session bus it needs. */
     suspend fun install(
@@ -195,7 +287,14 @@ object LinuxDesktopSessions {
                     Timber.w("[LinuxDesktopSessions]: removing %s:\n%s", session.id, output.takeLast(4_000))
                     throw IOException("Removing ${session.displayName} failed: ${lastLine(output)}")
                 }
-                if (prefs(context).getString(sessionKey(distroId), null) == session.id) {
+                val preferred = prefs(context).getString(sessionKey(distroId), null)
+                val preferredMatches = preferred != null && (
+                    preferred == session.id ||
+                        installedEntries(context, distroId)
+                            .firstOrNull { it.id == preferred }
+                            ?.let { matchingPack(it) == session } == true
+                    )
+                if (preferredMatches) {
                     prefs(context).edit().remove(sessionKey(distroId)).apply()
                 }
             }.onFailure { Timber.e(it, "[LinuxDesktopSessions]: %s removal from %s failed", session.id, distroId) }
@@ -255,19 +354,45 @@ object LinuxDesktopSessions {
     /** The session command line and environment, for a desktop other than openbox. */
     fun launch(session: Session): Pair<String, Map<String, String>> {
         val command = checkNotNull(session.command) { "openbox is started by the display session" }
-        val desktop = when (session) {
+        return launchCommand(command, sessionHint = session, desktopSessionId = session.id)
+    }
+
+    /** Adapts [entry] the same way as its matching install pack, when we recognize it. */
+    fun prepareEntry(rootfs: File, entry: DesktopEntry) {
+        sessionHintFor(entry)?.let { prepare(rootfs, it) }
+            ?: run {
+                // Unknown DE: still seed openbox configs if Exec looks like a WM-only session.
+                if (entry.exec?.contains("openbox", ignoreCase = true) == true) {
+                    prepare(rootfs, Session.OPENBOX)
+                }
+            }
+    }
+
+    /** Session command + env for a discovered xsessions entry (not the built-in Openbox path). */
+    fun launchEntry(entry: DesktopEntry): Pair<String, Map<String, String>> {
+        val command = checkNotNull(entry.exec) { "openbox is started by the display session" }
+        return launchCommand(command, sessionHint = sessionHintFor(entry), desktopSessionId = entry.id)
+    }
+
+    private fun launchCommand(
+        command: String,
+        sessionHint: Session?,
+        desktopSessionId: String,
+    ): Pair<String, Map<String, String>> {
+        val desktop = when (sessionHint) {
             Session.KDE -> "KDE"
             Session.XFCE -> "XFCE"
             Session.LXQT -> "LXQt"
             Session.OPENBOX -> "Openbox"
+            null -> desktopSessionId
         }
         val env = mutableMapOf(
             "XDG_SESSION_TYPE" to "x11",
             "XDG_CURRENT_DESKTOP" to desktop,
             "KWIN_COMPOSE" to "N",
-            "DESKTOP_SESSION" to session.id,
+            "DESKTOP_SESSION" to desktopSessionId,
         )
-        if (session == Session.KDE) {
+        if (sessionHint == Session.KDE) {
             // startplasma still probes OpenGL; without a GPU path kwin must stay on X11 software.
             env["KDEWM"] = "kwin_x11"
             env["KWIN_COMPOSE"] = "N"
@@ -275,6 +400,33 @@ object LinuxDesktopSessions {
             env["QT_QPA_PLATFORM"] = "xcb"
         }
         return "/usr/bin/dbus-launch --exit-with-session $command" to env
+    }
+
+    /**
+     * Install pack that matches [entry], when Exec/id looks like KDE/Xfce/LXQt/Openbox.
+     * Used to remove the right packages after picking a discovered xsession.
+     */
+    fun matchingPack(entry: DesktopEntry): Session? = sessionHintFor(entry)
+
+    /** Maps a discovered entry onto an install pack when Exec/id looks familiar. */
+    private fun sessionHintFor(entry: DesktopEntry): Session? {
+        if (entry.isBuiltInOpenbox) return Session.OPENBOX
+        Session.byId(entry.id)?.let { return it }
+        val haystack = "${entry.id} ${entry.exec.orEmpty()}".lowercase()
+        return when {
+            "startplasma" in haystack || "plasma" in haystack -> Session.KDE
+            "startxfce" in haystack || "xfce" in haystack -> Session.XFCE
+            "startlxqt" in haystack || "lxqt" in haystack -> Session.LXQT
+            "openbox" in haystack -> Session.OPENBOX
+            else -> null
+        }
+    }
+
+    /** After installing [session], the xsessions entry that should become the selection. */
+    fun entryAfterInstall(context: Context, distroId: String, session: Session): DesktopEntry? {
+        val installed = installedEntries(context, distroId)
+        return installed.firstOrNull { matchingPack(it) == session && !it.isBuiltInOpenbox }
+            ?: installed.firstOrNull { it.id == session.id }
     }
 
     /**

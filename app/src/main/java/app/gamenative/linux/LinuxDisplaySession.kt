@@ -100,7 +100,7 @@ class LinuxDisplaySession private constructor(
             scalePercent: Int,
             mode: LinuxDesktopConfig.Mode,
             target: LinuxDesktopSessions.Target =
-                LinuxDesktopSessions.Target(LinuxDistroCatalog.UBUNTU, LinuxDesktopSessions.Session.OPENBOX),
+                LinuxDesktopSessions.Target(LinuxDistroCatalog.UBUNTU, LinuxDesktopSessions.DesktopEntry.OPENBOX),
         ): Result<LinuxDisplaySession> = withContext(Dispatchers.IO) {
             runCatching {
                 if (target.isBuiltIn) {
@@ -110,9 +110,9 @@ class LinuxDisplaySession private constructor(
                     if (!LinuxRootfs.hasDisplaySession(context)) {
                         throw IOException("The graphical session is not installed")
                     }
-                } else if (!LinuxDesktopSessions.isInstalled(context, target.distroId, target.session)) {
+                } else if (!LinuxDesktopSessions.isEntryAvailable(context, target.distroId, target.entry)) {
                     throw IOException(
-                        "${target.session.displayName} is not installed in ${LinuxDistroCatalog.nameOf(target.distroId)}",
+                        "${target.entry.displayName} is not installed in ${LinuxDistroCatalog.nameOf(target.distroId)}",
                     )
                 }
 
@@ -209,14 +209,14 @@ class LinuxDisplaySession private constructor(
             val desktop = mode == LinuxDesktopConfig.Mode.DESKTOP
             val rc = if (desktop) LinuxDesktopConfig.DESKTOP_RC else LinuxDesktopConfig.APP_RC
 
-            if (desktop && target.session != LinuxDesktopSessions.Session.OPENBOX) {
+            if (desktop && !target.entry.isBuiltInOpenbox && target.entry.exec != null) {
                 // A full desktop brings its own window manager, panel and settings daemon.
-                LinuxDesktopSessions.prepare(rootfs, target.session)
-                val (command, env) = LinuxDesktopSessions.launch(target.session)
-                wm = start(command, tag = target.session.id, extraEnv = env)
-                    ?: throw IOException("Could not start ${target.session.displayName}")
+                LinuxDesktopSessions.prepareEntry(rootfs, target.entry)
+                val (command, env) = LinuxDesktopSessions.launchEntry(target.entry)
+                wm = start(command, tag = target.entry.id, extraEnv = env)
+                    ?: throw IOException("Could not start ${target.entry.displayName}")
                 isRunning = true
-                Timber.i("[LinuxDisplaySession]: display :%d ready (%s in %s)", display, target.session.id, target.distroId)
+                Timber.i("[LinuxDisplaySession]: display :%d ready (%s in %s)", display, target.entry.id, target.distroId)
                 return
             }
 
@@ -224,7 +224,7 @@ class LinuxDisplaySession private constructor(
             // terminal. The menu lists only this distro's apps: it launches them in this rootfs.
             if (desktop) {
                 if (!ubuntu) {
-                    LinuxDesktopSessions.prepare(rootfs, target.session)
+                    LinuxDesktopSessions.prepareEntry(rootfs, target.entry)
                     LinuxBrowserSetup.configure(context, target.distroId)
                 }
                 LinuxDesktopConfig.writeDesktop(context, LinuxAppScanner.scan(context, target.distroId), rootfs)

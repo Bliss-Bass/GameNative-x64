@@ -288,10 +288,24 @@ private fun DesktopSection(
     val installed = remember(version) { LinuxDistros.integrated(context) }
     if (installed.isEmpty()) return
     var distroId by remember(version) { mutableStateOf(LinuxDesktopSessions.desktopDistro(context)) }
-    var session by remember(version, distroId) { mutableStateOf(LinuxDesktopSessions.selected(context, distroId)) }
-    val sessionInstalled = remember(version, distroId, session) {
-        LinuxDesktopSessions.isInstalled(context, distroId, session)
+    // Bumped after install/remove so the picker rereads xsessions.
+    var catalog by remember(version, distroId) { mutableStateOf(0) }
+    val entries = remember(version, distroId, catalog) {
+        LinuxDesktopSessions.installedEntries(context, distroId)
     }
+    var entry by remember(version, distroId, catalog) {
+        mutableStateOf(LinuxDesktopSessions.selectedEntry(context, distroId))
+    }
+    val installable = remember(version, distroId, catalog) {
+        LinuxDesktopSessions.Session.entries.filter {
+            it != LinuxDesktopSessions.Session.OPENBOX &&
+                !LinuxDesktopSessions.isInstalled(context, distroId, it)
+        }
+    }
+    var pack by remember(version, distroId) {
+        mutableStateOf<LinuxDesktopSessions.Session?>(null)
+    }
+    val chosenPack = pack?.takeIf { it in installable } ?: installable.firstOrNull()
 
     LabeledChoice(
         label = stringResource(R.string.linux_desktop_distro),
@@ -303,45 +317,89 @@ private fun DesktopSection(
             LinuxDesktopSessions.setDesktopDistro(context, it)
         },
     )
-    LabeledChoice(
-        label = stringResource(R.string.linux_desktop_session),
-        value = if (sessionInstalled) {
-            session.displayName
-        } else {
-            stringResource(R.string.linux_desktop_session_not_installed, session.displayName)
-        },
-        choices = LinuxDesktopSessions.Session.entries.map { it.displayName to it },
-        tag = "desktop_session",
-        onChoose = {
-            session = it
-            // Remembered even before it is installed, so installing it next makes it the one used.
-            LinuxDesktopSessions.select(context, distroId, it)
-        },
-    )
+    if (entries.isNotEmpty()) {
+        LabeledChoice(
+            label = stringResource(R.string.linux_desktop_session),
+            value = entry.displayName,
+            choices = entries.map { it.displayName to it },
+            tag = "desktop_session",
+            onChoose = {
+                entry = it
+                LinuxDesktopSessions.selectEntry(context, distroId, it.id)
+            },
+        )
+    }
 
-    val key = "session:$distroId:${session.id}"
-    val builtIn = distroId == LinuxDistroCatalog.UBUNTU && session == LinuxDesktopSessions.Session.OPENBOX
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        val chosen = session
-        val distro = distroId
-        when {
-            builtIn -> Unit
-            sessionInstalled -> OutlinedButton(modifier = Modifier.testTag("desktop_session_remove"), enabled = work == null, onClick = {
-                onWork(key) { LinuxDesktopSessions.remove(context, distro, chosen) }
-            }) { Text(stringResource(R.string.linux_desktop_session_remove, chosen.displayName)) }
-            else -> Button(modifier = Modifier.testTag("desktop_session_install"), enabled = work == null, onClick = {
-                onWork(key) { progress ->
-                    LinuxDesktopSessions.install(context, distro, chosen, progress)
-                        .onSuccess { LinuxDesktopSessions.select(context, distro, chosen) }
-                }
-            }) { Text(stringResource(R.string.linux_desktop_session_install, chosen.displayName)) }
+    // One-tap packs for desktops that are not in xsessions yet; Openbox stays with Ubuntu's
+    // graphical session and is not offered as a removable install.
+    if (chosenPack != null) {
+        LabeledChoice(
+            label = stringResource(R.string.linux_desktop_session_install_pack),
+            value = chosenPack.displayName,
+            choices = installable.map { it.displayName to it },
+            tag = "desktop_session_pack",
+            onChoose = { pack = it },
+        )
+        val key = "session:$distroId:${chosenPack.id}"
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            val distro = distroId
+            val toInstall = chosenPack
+            Button(
+                modifier = Modifier.testTag("desktop_session_install"),
+                enabled = work == null,
+                onClick = {
+                    onWork(key) { progress ->
+                        LinuxDesktopSessions.install(context, distro, toInstall, progress)
+                            .onSuccess {
+                                val next = LinuxDesktopSessions.entryAfterInstall(context, distro, toInstall)
+                                if (next != null) {
+                                    LinuxDesktopSessions.selectEntry(context, distro, next.id)
+                                } else {
+                                    LinuxDesktopSessions.select(context, distro, toInstall)
+                                }
+                                catalog++
+                            }
+                    }
+                },
+            ) { Text(stringResource(R.string.linux_desktop_session_install, chosenPack.displayName)) }
+        }
+        work?.takeIf { it.key == key }?.let {
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) { Progress(it) }
         }
     }
-    work?.takeIf { it.key == key }?.let {
-        Box(modifier = Modifier.padding(horizontal = 20.dp)) { Progress(it) }
+
+    // Remove the install pack matching the selected session (never Ubuntu Openbox).
+    val removable = remember(version, distroId, catalog, entry) {
+        LinuxDesktopSessions.matchingPack(entry)
+            ?.takeIf {
+                it != LinuxDesktopSessions.Session.OPENBOX &&
+                    LinuxDesktopSessions.isInstalled(context, distroId, it)
+            }
+    }
+    removable?.let { chosen ->
+        val key = "session:$distroId:${chosen.id}:remove"
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            val distro = distroId
+            OutlinedButton(
+                modifier = Modifier.testTag("desktop_session_remove"),
+                enabled = work == null,
+                onClick = {
+                    onWork(key) {
+                        LinuxDesktopSessions.remove(context, distro, chosen)
+                            .onSuccess { catalog++ }
+                    }
+                },
+            ) { Text(stringResource(R.string.linux_desktop_session_remove, chosen.displayName)) }
+        }
+        work?.takeIf { it.key == key }?.let {
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) { Progress(it) }
+        }
     }
 }
 

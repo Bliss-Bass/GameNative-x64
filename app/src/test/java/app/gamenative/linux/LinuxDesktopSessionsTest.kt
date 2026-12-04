@@ -38,12 +38,12 @@ class LinuxDesktopSessionsTest {
     @Test
     fun desktopFallsBackToUbuntuOpenbox() {
         assertEquals(
-            LinuxDesktopSessions.Target(LinuxDistroCatalog.UBUNTU, LinuxDesktopSessions.Session.OPENBOX),
+            LinuxDesktopSessions.Target(LinuxDistroCatalog.UBUNTU, LinuxDesktopSessions.DesktopEntry.OPENBOX),
             LinuxDesktopSessions.target(context),
         )
         assertTrue(LinuxDesktopSessions.target(context).isBuiltIn)
 
-        // Chosen but not installed: still the default.
+        // Chosen but distro not integrated: still the default.
         LinuxDesktopSessions.setDesktopDistro(context, "debian")
         LinuxDesktopSessions.select(context, "debian", LinuxDesktopSessions.Session.KDE)
         assertTrue(LinuxDesktopSessions.target(context).isBuiltIn)
@@ -55,12 +55,32 @@ class LinuxDesktopSessionsTest {
         for (path in listOf("usr/bin/startxfce4", "usr/bin/Xtigervnc")) {
             File(rootfs, path).apply { parentFile?.mkdirs() }.writeText("")
         }
+        File(rootfs, "usr/share/xsessions/xfce.desktop").apply { parentFile?.mkdirs() }.writeText(
+            "[Desktop Entry]\nName=Xfce Session\nExec=/usr/bin/startxfce4\nType=Application\n",
+        )
         LinuxDesktopSessions.setDesktopDistro(context, "debian")
-        LinuxDesktopSessions.select(context, "debian", LinuxDesktopSessions.Session.XFCE)
+        LinuxDesktopSessions.selectEntry(context, "debian", "xfce")
 
         val target = LinuxDesktopSessions.target(context)
-        assertEquals(LinuxDesktopSessions.Target("debian", LinuxDesktopSessions.Session.XFCE), target)
+        assertEquals("debian", target.distroId)
+        assertEquals("xfce", target.entry.id)
+        assertEquals("Xfce Session", target.entry.displayName)
+        assertEquals("/usr/bin/startxfce4", target.entry.exec)
         assertFalse(target.isBuiltIn)
+    }
+
+    @Test
+    fun installedEntriesSkipsHiddenXsessions() {
+        val rootfs = fakeInstall("debian")
+        File(rootfs, "usr/share/xsessions").mkdirs()
+        File(rootfs, "usr/share/xsessions/mate.desktop").writeText(
+            "[Desktop Entry]\nName=MATE\nExec=/usr/bin/mate-session\n",
+        )
+        File(rootfs, "usr/share/xsessions/hidden.desktop").writeText(
+            "[Desktop Entry]\nName=Hidden\nExec=/usr/bin/hidden\nNoDisplay=true\n",
+        )
+        val ids = LinuxDesktopSessions.installedEntries(context, "debian").map { it.id }
+        assertEquals(listOf("mate"), ids)
     }
 
     @Test
@@ -73,15 +93,16 @@ class LinuxDesktopSessionsTest {
     }
 
     @Test
-    fun prepareTurnsOffSystemdAndCompositingWithoutOverridingTheUser() {
+    fun prepareForcesPlasmaOffSystemdAndCompositing() {
         val rootfs = Files.createTempDirectory("rootfs").toFile()
         LinuxDesktopSessions.prepare(rootfs, LinuxDesktopSessions.Session.KDE)
         assertEquals("[General]\nsystemdBoot=false\n", File(rootfs, "root/.config/startkderc").readText())
         assertTrue(File(rootfs, "root/.config/kwinrc").readText().contains("Enabled=false"))
 
+        // A prior Plasma run often rewrites these; prepare must force them again.
         File(rootfs, "root/.config/kwinrc").writeText("[Compositing]\nEnabled=true\n")
         LinuxDesktopSessions.prepare(rootfs, LinuxDesktopSessions.Session.KDE)
-        assertTrue(File(rootfs, "root/.config/kwinrc").readText().contains("Enabled=true"))
+        assertTrue(File(rootfs, "root/.config/kwinrc").readText().contains("Enabled=false"))
 
         LinuxDesktopSessions.prepare(rootfs, LinuxDesktopSessions.Session.LXQT)
         assertTrue(File(rootfs, "root/.config/lxqt/session.conf").readText().contains("window_manager=openbox"))
@@ -92,6 +113,19 @@ class LinuxDesktopSessionsTest {
         val (command, env) = LinuxDesktopSessions.launch(LinuxDesktopSessions.Session.KDE)
         assertEquals("/usr/bin/dbus-launch --exit-with-session /usr/bin/startplasma-x11", command)
         assertEquals("N", env["KWIN_COMPOSE"])
+    }
+
+    @Test
+    fun launchEntryUsesDiscoveredExec() {
+        val entry = LinuxDesktopSessions.DesktopEntry(
+            id = "plasma",
+            displayName = "Plasma (X11)",
+            exec = "/usr/bin/startplasma-x11",
+        )
+        val (command, env) = LinuxDesktopSessions.launchEntry(entry)
+        assertEquals("/usr/bin/dbus-launch --exit-with-session /usr/bin/startplasma-x11", command)
+        assertEquals("KDE", env["XDG_CURRENT_DESKTOP"])
+        assertEquals("plasma", env["DESKTOP_SESSION"])
     }
 
     @Test

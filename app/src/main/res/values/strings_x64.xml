@@ -78,6 +78,7 @@
     <string name="linux_desktop_distro">Distro</string>
     <string name="linux_desktop_session">Session</string>
     <string name="linux_desktop_session_not_installed">%1$s (not installed)</string>
+    <string name="linux_desktop_session_install_pack">Install desktop</string>
     <string name="linux_desktop_session_install">Install %1$s</string>
     <string name="linux_desktop_session_remove">Remove %1$s</string>
     <string name="linux_vt_section">Virtual consoles</string>
