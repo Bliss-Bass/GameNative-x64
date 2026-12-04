@@ -255,6 +255,25 @@ class RfbView(
         }
     }
 
+    override fun onClipboardRequest() {
+        val text = runCatching {
+            clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull()
+        if (text.isNullOrEmpty()) return
+        lastClipboardText = text
+        Timber.i("[RfbView]: Extended Clipboard REQUEST → PROVIDE (%d chars)", text.length)
+        runCatching { client.sendClipboardProvide(text) }
+            .onFailure { Timber.w(it, "[RfbView]: clipboard PROVIDE failed") }
+    }
+
+    override fun onClipboardPeek() {
+        val available = runCatching {
+            clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.isNotEmpty() == true
+        }.getOrDefault(false)
+        runCatching { client.sendClipboardNotify(available) }
+            .onFailure { Timber.w(it, "[RfbView]: clipboard NOTIFY failed") }
+    }
+
     private fun registerClipboardBridge() {
         val cm = clipboard ?: return
         runCatching { cm.removePrimaryClipChangedListener(clipListener) }

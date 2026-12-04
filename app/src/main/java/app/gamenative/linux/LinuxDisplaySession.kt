@@ -213,12 +213,10 @@ class LinuxDisplaySession private constructor(
             awaitGreeting()
 
             // Clipboard X11 → RFB: Xtigervnc alone does not watch X selections for clients.
-            // Prefer tigervncconfig: /usr/bin/vncconfig is an absolute alternatives symlink, so
-            // File.exists() on the host path is false even when the guest binary is present.
-            val vncconfig = listOf("usr/bin/tigervncconfig", "usr/bin/vncconfig")
-                .firstOrNull { File(rootfs, it).isFile || File(rootfs, it).exists() }
-            if (vncconfig != null) {
-                vncClipboard = start("/$vncconfig -nowin", tag = "vncconfig")
+            // Use tigervncconfig: Debian's /usr/bin/vncconfig is an absolute alternatives
+            // symlink, so host-side File.exists() is false even though the guest has it.
+            if (File(rootfs, "usr/bin/tigervncconfig").isFile) {
+                vncClipboard = start("/usr/bin/tigervncconfig -nowin", tag = "vncconfig")
             }
 
             val desktop = mode == LinuxDesktopConfig.Mode.DESKTOP

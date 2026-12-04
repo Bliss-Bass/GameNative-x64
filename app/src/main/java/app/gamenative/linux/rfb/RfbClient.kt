@@ -1,13 +1,16 @@
 package app.gamenative.linux.rfb
 
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.EOFException
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.DataFormatException
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 import timber.log.Timber
 
 /**
@@ -33,8 +36,20 @@ class RfbClient(
         /** The desktop changed size; the framebuffer has been reallocated. */
         fun onResize(width: Int, height: Int)
 
-        /** Guest clipboard text (classic ServerCutText, Latin-1). */
+        /**
+         * Guest clipboard text. Classic ServerCutText is Latin-1; Extended Clipboard
+         * PROVIDE delivers UTF-8 (already normalized to `\n` line endings).
+         */
         fun onServerCutText(text: String) {}
+
+        /**
+         * Server REQUEST under Extended Clipboard: reply with [sendClipboardProvide]
+         * when Android has text to share, otherwise ignore.
+         */
+        fun onClipboardRequest() {}
+
+        /** Server PEEK: reply with [sendClipboardNotify] for current Android availability. */
+        fun onClipboardPeek() {}
     }
 
     private lateinit var socket: Socket
@@ -60,6 +75,10 @@ class RfbClient(
 
     private var observer: Observer? = null
 
+    /** Server Extended Clipboard flags from the last CAPS message (0 = classic only). */
+    @Volatile
+    private var serverClipboardFlags = 0
+
     /** Scratch for decoding a rectangle, grown as needed rather than per update. */
     private var rowBuffer = ByteArray(0)
 
@@ -78,6 +97,10 @@ class RfbClient(
         rawBytesSinceReset = 0L
         rawDecodeNsSinceReset = 0L
     }
+
+    /** True once the server has advertised Extended Clipboard CAPS. */
+    val supportsExtendedClipboard: Boolean
+        get() = serverClipboardFlags != 0
 
     fun connect(observer: Observer) {
         this.observer = observer
@@ -150,7 +173,15 @@ class RfbClient(
     }
 
     private fun setEncodings() {
-        val encodings = intArrayOf(ENCODING_COPY_RECT, ENCODING_RAW, ENCODING_EXTENDED_DESKTOP_SIZE, ENCODING_DESKTOP_SIZE)
+        // Extended Clipboard (0xC0A1E5CE) makes TigerVNC send CAPS/NOTIFY/PROVIDE instead of
+        // classic Latin-1 ServerCutText — required for guest → Android paste.
+        val encodings = intArrayOf(
+            ENCODING_COPY_RECT,
+            ENCODING_RAW,
+            ENCODING_EXTENDED_DESKTOP_SIZE,
+            ENCODING_DESKTOP_SIZE,
+            ENCODING_EXTENDED_CLIPBOARD,
+        )
         synchronized(writeLock) {
             output.writeByte(2)
             output.writeByte(0)
@@ -164,13 +195,6 @@ class RfbClient(
         val length = input.readInt()
         if (length !in 0..MAX_STRING) throw IOException("Implausible string length $length")
         return ByteArray(length).also { input.readFully(it) }.decodeToString()
-    }
-
-    /** Classic RFB cut-text payloads are ISO-8859-1, not UTF-8. */
-    private fun readLatin1String(): String {
-        val length = input.readInt()
-        if (length !in 0..MAX_STRING) throw IOException("Implausible cut-text length $length")
-        return String(ByteArray(length).also { input.readFully(it) }, Charsets.ISO_8859_1)
     }
 
     private fun allocate(width: Int, height: Int) {
@@ -209,13 +233,206 @@ class RfbClient(
             MSG_BELL -> Unit
             MSG_SERVER_CUT_TEXT -> {
                 input.skipBytes(3)
-                val cut = readLatin1String()
-                Timber.i("[RfbClient]: ServerCutText %d chars", cut.length)
-                observer?.onServerCutText(cut)
+                // Extended Clipboard uses a negative signed length; abs(length) is the
+                // payload size. Classic cut-text keeps a non-negative Latin-1 length.
+                val length = input.readInt()
+                if (length < 0) {
+                    handleExtendedClipboard(-length)
+                } else {
+                    if (length > MAX_STRING) throw IOException("Implausible cut-text length $length")
+                    val cut = String(ByteArray(length).also { input.readFully(it) }, Charsets.ISO_8859_1)
+                    Timber.i("[RfbClient]: ServerCutText %d chars", cut.length)
+                    observer?.onServerCutText(cut)
+                }
             }
             else -> throw IOException("Unknown server message type $type")
         }
         return true
+    }
+
+    /**
+     * Handles an Extended Clipboard payload of [payloadLen] bytes after the length field.
+     * See https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst#extended-clipboard-pseudo-encoding
+     */
+    private fun handleExtendedClipboard(payloadLen: Int) {
+        if (payloadLen < 4) throw IOException("Invalid extended clipboard message ($payloadLen)")
+        if (payloadLen > MAX_STRING) {
+            Timber.w("[RfbClient]: Extended clipboard too long (%d) — skipping", payloadLen)
+            input.skipBytes(payloadLen)
+            return
+        }
+        val flags = input.readInt()
+        val action = flags and CLIPBOARD_ACTION_MASK
+        val remaining = payloadLen - 4
+
+        when {
+            action and CLIPBOARD_CAPS != 0 -> {
+                var formatCount = 0
+                for (i in 0 until 16) {
+                    if (flags and (1 shl i) != 0) formatCount++
+                }
+                val expected = 4 * formatCount
+                if (remaining < expected) {
+                    throw IOException("Invalid extended clipboard CAPS (need $expected, have $remaining)")
+                }
+                // Sizes are ignored; we advertise 0 so the server always NOTIFYs.
+                input.skipBytes(remaining)
+                serverClipboardFlags = flags
+                Timber.i("[RfbClient]: Extended Clipboard CAPS 0x%08x", flags)
+                sendClipboardCaps()
+            }
+            action == CLIPBOARD_PROVIDE -> {
+                val compressed = ByteArray(remaining).also { input.readFully(it) }
+                val text = decodeClipboardProvide(flags, compressed)
+                if (text != null) {
+                    Timber.i("[RfbClient]: Extended Clipboard PROVIDE %d chars", text.length)
+                    observer?.onServerCutText(text)
+                } else {
+                    Timber.w("[RfbClient]: Extended Clipboard PROVIDE had no text")
+                }
+            }
+            action == CLIPBOARD_NOTIFY -> {
+                Timber.i("[RfbClient]: Extended Clipboard NOTIFY 0x%08x", flags)
+                if (flags and CLIPBOARD_TEXT != 0) {
+                    sendClipboardRequest()
+                }
+            }
+            action == CLIPBOARD_REQUEST -> {
+                Timber.i("[RfbClient]: Extended Clipboard REQUEST 0x%08x", flags)
+                if (flags and CLIPBOARD_TEXT != 0) {
+                    observer?.onClipboardRequest()
+                }
+            }
+            action == CLIPBOARD_PEEK -> {
+                observer?.onClipboardPeek()
+            }
+            else -> {
+                Timber.w("[RfbClient]: Unknown extended clipboard action 0x%08x — skipping %d", action, remaining)
+                if (remaining > 0) input.skipBytes(remaining)
+            }
+        }
+    }
+
+    private fun decodeClipboardProvide(flags: Int, compressed: ByteArray): String? {
+        val inflated = inflate(compressed) ?: return null
+        var offset = 0
+        for (i in 0 until 16) {
+            if (flags and (1 shl i) == 0) continue
+            if (offset + 4 > inflated.size) return null
+            val size = ByteBuffer.wrap(inflated, offset, 4).order(ByteOrder.BIG_ENDIAN).int
+            offset += 4
+            if (size < 0 || offset + size > inflated.size) return null
+            if (i == 0) {
+                // UTF-8 text must include a trailing NUL in the length.
+                val usable = if (size > 0 && inflated[offset + size - 1] == 0.toByte()) size - 1 else size
+                val text = String(inflated, offset, usable, Charsets.UTF_8)
+                return text.replace("\r\n", "\n").replace("\r", "\n")
+            }
+            offset += size
+        }
+        return null
+    }
+
+    private fun inflate(compressed: ByteArray): ByteArray? {
+        val inflater = Inflater()
+        return try {
+            inflater.setInput(compressed)
+            val out = ByteArrayOutputStream(compressed.size * 2)
+            val buf = ByteArray(8 * 1024)
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buf)
+                if (n == 0) {
+                    if (inflater.needsInput()) break
+                    if (inflater.needsDictionary()) return null
+                } else {
+                    out.write(buf, 0, n)
+                }
+            }
+            out.toByteArray()
+        } catch (e: DataFormatException) {
+            Timber.w(e, "[RfbClient]: Extended clipboard zlib inflate failed")
+            null
+        } finally {
+            inflater.end()
+        }
+    }
+
+    /** Advertise our Extended Clipboard caps (text only; size 0 → notify-driven). */
+    private fun sendClipboardCaps() {
+        // One format bit (TEXT) → one size word.
+        val sizes = intArrayOf(0)
+        synchronized(writeLock) {
+            output.writeByte(MSG_CLIENT_CUT_TEXT)
+            output.write(ByteArray(3))
+            output.writeInt(-(4 + 4 * sizes.size))
+            output.writeInt(
+                CLIPBOARD_TEXT or CLIPBOARD_REQUEST or CLIPBOARD_PEEK or
+                    CLIPBOARD_NOTIFY or CLIPBOARD_PROVIDE or CLIPBOARD_CAPS,
+            )
+            sizes.forEach { output.writeInt(it) }
+            output.flush()
+        }
+    }
+
+    private fun sendClipboardRequest() {
+        if (serverClipboardFlags and CLIPBOARD_REQUEST == 0) return
+        synchronized(writeLock) {
+            output.writeByte(MSG_CLIENT_CUT_TEXT)
+            output.write(ByteArray(3))
+            output.writeInt(-4)
+            output.writeInt(CLIPBOARD_TEXT or CLIPBOARD_REQUEST)
+            output.flush()
+        }
+    }
+
+    /** Tell the server whether we currently have text (Extended Clipboard NOTIFY). */
+    fun sendClipboardNotify(available: Boolean) {
+        if (!isConnected) return
+        if (serverClipboardFlags and CLIPBOARD_NOTIFY == 0) return
+        synchronized(writeLock) {
+            output.writeByte(MSG_CLIENT_CUT_TEXT)
+            output.write(ByteArray(3))
+            output.writeInt(-4)
+            output.writeInt((if (available) CLIPBOARD_TEXT else 0) or CLIPBOARD_NOTIFY)
+            output.flush()
+        }
+    }
+
+    /**
+     * Extended Clipboard PROVIDE of UTF-8 [text]. Used when the server REQUESTs after we
+     * NOTIFYed, or for an unsolicited push when the server advertised a non-zero text size.
+     */
+    fun sendClipboardProvide(text: String) {
+        if (!isConnected) return
+        if (serverClipboardFlags and CLIPBOARD_PROVIDE == 0) return
+        val crlf = text.replace("\r\n", "\n").replace("\n", "\r\n")
+        val payload = (crlf + "\u0000").toByteArray(Charsets.UTF_8)
+        val mos = ByteArrayOutputStream()
+        // Big-endian U32 length + bytes, then zlib-deflate the whole stream.
+        val raw = ByteBuffer.allocate(4 + payload.size).order(ByteOrder.BIG_ENDIAN)
+        raw.putInt(payload.size)
+        raw.put(payload)
+        val deflater = Deflater()
+        try {
+            deflater.setInput(raw.array())
+            deflater.finish()
+            val buf = ByteArray(8 * 1024)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n > 0) mos.write(buf, 0, n)
+            }
+        } finally {
+            deflater.end()
+        }
+        val compressed = mos.toByteArray()
+        synchronized(writeLock) {
+            output.writeByte(MSG_CLIENT_CUT_TEXT)
+            output.write(ByteArray(3))
+            output.writeInt(-(4 + compressed.size))
+            output.writeInt(CLIPBOARD_TEXT or CLIPBOARD_PROVIDE)
+            output.write(compressed)
+            output.flush()
+        }
     }
 
     private fun skipColourMap() {
@@ -336,6 +553,9 @@ class RfbClient(
     /**
      * Pushes [text] into the guest clipboard (classic ClientCutText).
      * RFB 3.8 cut-text is Latin-1; characters outside that range become '?'.
+     *
+     * Classic remains preferred for Android → guest: TigerVNC still accepts it after
+     * Extended Clipboard CAPS, and it avoids the NOTIFY→REQUEST round-trip.
      */
     fun sendClientCutText(text: String) {
         if (!isConnected) return
@@ -373,6 +593,7 @@ class RfbClient(
     fun close() {
         isConnected = false
         observer = null
+        serverClipboardFlags = 0
         runCatching { socket.close() }
     }
 
@@ -393,5 +614,15 @@ class RfbClient(
         private const val ENCODING_COPY_RECT = 1
         private const val ENCODING_DESKTOP_SIZE = -223
         private const val ENCODING_EXTENDED_DESKTOP_SIZE = -308
+        /** UltraVNC / TigerVNC Extended Clipboard pseudo-encoding (0xC0A1E5CE). */
+        private const val ENCODING_EXTENDED_CLIPBOARD = 0xC0A1E5CE.toInt()
+
+        private const val CLIPBOARD_TEXT = 1 shl 0
+        private const val CLIPBOARD_CAPS = 1 shl 24
+        private const val CLIPBOARD_REQUEST = 1 shl 25
+        private const val CLIPBOARD_PEEK = 1 shl 26
+        private const val CLIPBOARD_NOTIFY = 1 shl 27
+        private const val CLIPBOARD_PROVIDE = 1 shl 28
+        private const val CLIPBOARD_ACTION_MASK = -0x1000000 // 0xff000000
     }
 }
