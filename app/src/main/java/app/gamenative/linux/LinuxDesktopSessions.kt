@@ -74,9 +74,13 @@ object LinuxDesktopSessions {
     fun packages(session: Session, packageManager: LinuxPackageManager): List<String> = when (session) {
         Session.OPENBOX -> listOf("openbox", "tint2", "xterm")
         Session.KDE -> when (packageManager) {
-            LinuxPackageManager.APT, LinuxPackageManager.PACMAN -> listOf("plasma-desktop", "kwin-x11", "konsole")
+            // plasma-workspace carries startplasma-x11 and the session scripts; plasma-desktop
+            // alone can leave a half install that looks present (kwin) but never reaches a shell.
+            LinuxPackageManager.APT ->
+                listOf("plasma-desktop", "plasma-workspace", "kwin-x11", "konsole", "dbus-x11")
+            LinuxPackageManager.PACMAN -> listOf("plasma-desktop", "kwin", "konsole")
             LinuxPackageManager.DNF -> listOf("plasma-workspace-x11", "kwin-x11", "konsole")
-            LinuxPackageManager.APK -> listOf("plasma-desktop", "kwin", "konsole")
+            LinuxPackageManager.APK -> listOf("plasma-desktop", "kwin", "konsole", "dbus-x11")
         }
         Session.XFCE -> when (packageManager) {
             LinuxPackageManager.APT, LinuxPackageManager.APK -> listOf("xfce4", "xfce4-terminal")
@@ -202,8 +206,11 @@ object LinuxDesktopSessions {
 
     /**
      * Turns off what cannot work under PRoot, before every start: a compositor (no GPU path over
-     * RFB) and Plasma's systemd boot (no init). Written only when the user has no setting of their
-     * own, so a choice made inside the desktop sticks.
+     * RFB) and Plasma's systemd boot (no init).
+     *
+     * Non-KDE desktops still use write-if-absent so an in-desktop preference sticks. Plasma's
+     * required keys are forced every start: a prior Plasma run often writes
+     * {@code systemdBoot=true} / compositing on, and leave-if-absent then never recovers.
      */
     fun prepare(rootfs: File, session: Session) {
         fun writeIfAbsent(path: String, text: String) {
@@ -215,8 +222,20 @@ object LinuxDesktopSessions {
         when (session) {
             Session.OPENBOX -> LinuxDesktopConfig.writeWindowManagerConfigs(rootfs)
             Session.KDE -> {
-                writeIfAbsent("root/.config/startkderc", "[General]\nsystemdBoot=false\n")
-                writeIfAbsent("root/.config/kwinrc", "[Compositing]\nEnabled=false\n")
+                upsertIni(
+                    File(rootfs, "root/.config/startkderc"),
+                    "General",
+                    mapOf("systemdBoot" to "false"),
+                )
+                upsertIni(
+                    File(rootfs, "root/.config/kwinrc"),
+                    "Compositing",
+                    mapOf(
+                        "Enabled" to "false",
+                        // XRender/QPainter path; OpenGL fails without a real GPU over RFB.
+                        "Backend" to "XRender",
+                    ),
+                )
             }
             Session.XFCE -> writeIfAbsent(
                 "root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
@@ -242,12 +261,59 @@ object LinuxDesktopSessions {
             Session.LXQT -> "LXQt"
             Session.OPENBOX -> "Openbox"
         }
-        return "/usr/bin/dbus-launch --exit-with-session $command" to mapOf(
+        val env = mutableMapOf(
             "XDG_SESSION_TYPE" to "x11",
             "XDG_CURRENT_DESKTOP" to desktop,
             "KWIN_COMPOSE" to "N",
             "DESKTOP_SESSION" to session.id,
         )
+        if (session == Session.KDE) {
+            // startplasma still probes OpenGL; without a GPU path kwin must stay on X11 software.
+            env["KDEWM"] = "kwin_x11"
+            env["KWIN_COMPOSE"] = "N"
+            env["QT_XCB_GL_INTEGRATION"] = "none"
+            env["QT_QPA_PLATFORM"] = "xcb"
+        }
+        return "/usr/bin/dbus-launch --exit-with-session $command" to env
+    }
+
+    /**
+     * Ensures [values] exist under [section] in a minimal INI file. Other sections and unknown
+     * keys are preserved. Creates the file when missing.
+     */
+    internal fun upsertIni(file: File, section: String, values: Map<String, String>) {
+        file.parentFile?.mkdirs()
+        val sectionHeader = "[$section]"
+        val lines = if (file.isFile) file.readLines().toMutableList() else mutableListOf()
+        var index = lines.indexOfFirst { it.trim() == sectionHeader }
+        if (index < 0) {
+            if (lines.isNotEmpty() && lines.last().isNotBlank()) lines.add("")
+            lines.add(sectionHeader)
+            index = lines.lastIndex
+            values.forEach { (k, v) -> lines.add("$k=$v") }
+            file.writeText(lines.joinToString("\n", postfix = "\n"))
+            return
+        }
+        var cursor = index + 1
+        val present = mutableSetOf<String>()
+        while (cursor < lines.size) {
+            val trimmed = lines[cursor].trim()
+            if (trimmed.startsWith("[")) break
+            val key = trimmed.substringBefore('=', missingDelimiterValue = "").trim()
+            if (key in values) {
+                lines[cursor] = "$key=${values.getValue(key)}"
+                present += key
+            }
+            cursor++
+        }
+        val missing = values.keys - present
+        if (missing.isNotEmpty()) {
+            val insertAt = cursor
+            missing.forEachIndexed { i, key ->
+                lines.add(insertAt + i, "$key=${values.getValue(key)}")
+            }
+        }
+        file.writeText(lines.joinToString("\n", postfix = "\n"))
     }
 
     private fun sessionKey(distroId: String) = "session.$distroId"
