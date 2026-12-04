@@ -124,18 +124,21 @@ object LinuxFileAssociations {
 
     /**
      * Guest path for [file]: bind path when it sits on shared storage, else a copy under
-     * `/root/Downloads` in [distroId]'s rootfs.
+     * `/root/.cache/gamenative-open` in [distroId]'s rootfs.
+     *
+     * Do not stage into `/root/Downloads`: that is a symlink to the Android volume bind and only
+     * resolves inside PRoot, so a host-side [File.copyTo] would get ENOENT.
      */
     fun stageInGuest(context: Context, file: File, distroId: String): String? {
         guestPathForHost(context, file)?.let { return it }
         val rootfs = LinuxDistros.installedRootfs(context, distroId) ?: return null
-        val destDir = File(rootfs, "root/Downloads").apply { mkdirs() }
+        val destDir = File(rootfs, "root/.cache/gamenative-open").apply { mkdirs() }
         val dest = File(destDir, file.name)
         return try {
             if (dest.canonicalFile != file.canonicalFile) {
                 file.copyTo(dest, overwrite = true)
             }
-            "/root/Downloads/${file.name}"
+            "/root/.cache/gamenative-open/${file.name}"
         } catch (e: IOException) {
             Timber.e(e, "[LinuxFileAssociations]: copy to guest failed")
             null
@@ -160,6 +163,10 @@ object LinuxFileAssociations {
             return uri.path?.let { File(it) }?.takeIf { it.isFile }
         }
         if (!uri.scheme.equals("content", ignoreCase = true)) return null
+        // Prefer the MediaStore path so staging can use the shared-storage bind when allowed.
+        mediaStorePath(context, uri)?.let { path ->
+            File(path).takeIf { it.isFile }?.let { return it }
+        }
         val name = displayName(context, uri) ?: "open.bin"
         val dest = File(context.cacheDir, "linux-open").apply { mkdirs() }.let { File(it, sanitize(name)) }
         return try {
@@ -169,6 +176,18 @@ object LinuxFileAssociations {
             dest.takeIf { it.isFile }
         } catch (e: IOException) {
             Timber.e(e, "[LinuxFileAssociations]: failed reading %s", uri)
+            null
+        }
+    }
+
+    private fun mediaStorePath(context: Context, uri: Uri): String? {
+        return try {
+            context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return null
+                val idx = c.getColumnIndex("_data")
+                if (idx < 0) null else c.getString(idx)
+            }
+        } catch (_: Exception) {
             null
         }
     }
