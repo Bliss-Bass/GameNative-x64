@@ -48,6 +48,9 @@ object LinuxFileAssociations {
      */
     fun open(context: Context, uri: Uri): Boolean {
         val app = context.applicationContext
+        if (LinuxOpenWith.isHttp(uri)) {
+            return LinuxOpenWith.openUrl(app, uri)
+        }
         val local = resolveToFile(app, uri) ?: run {
             Timber.w("[LinuxFileAssociations]: could not resolve %s", uri)
             return false
@@ -56,7 +59,7 @@ object LinuxFileAssociations {
             Kind.DEB -> openDeb(app, local)
             Kind.APPIMAGE -> openAppImage(app, local)
             Kind.EXE -> openExe(app, local)
-            Kind.UNKNOWN -> false
+            Kind.UNKNOWN -> LinuxOpenWith.openFile(app, local)
         }
     }
 

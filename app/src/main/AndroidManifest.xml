@@ -172,14 +172,21 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay" />
 
-        <!-- VIEW trampoline for .deb / .AppImage / .exe into Linux or custom-game handlers. -->
+        <!-- VIEW trampoline: packages, AppImages, Wine exes, http(s), generic files → Linux. -->
         <activity
             android:name=".ui.LinuxFileOpenActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:label="@string/linux_file_open_deb_label"
+            android:label="@string/linux_open_with_label"
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -193,6 +200,11 @@
                 <data android:mimeType="application/x-msdownload" />
                 <data android:mimeType="application/x-msdos-program" />
                 <data android:mimeType="application/x-ms-dos-executable" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

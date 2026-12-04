@@ -9,10 +9,10 @@ import app.gamenative.linux.LinuxFileAssociations
 import timber.log.Timber
 
 /**
- * Trampoline for Android VIEW of `.deb` / `.AppImage` / `.exe` into GameNative handlers.
+ * Trampoline for Android VIEW of packages, AppImages, Wine exes, http(s), and generic files.
  *
- * No UI of its own: resolves the URI and either opens a Linux session or forwards an `.exe`
- * folder to [app.gamenative.MainActivity] for custom-game import.
+ * No UI of its own: resolves the URI and either opens a Linux session (browser / xdg-open /
+ * installers) or forwards an `.exe` folder to [app.gamenative.MainActivity] for custom-game import.
  */
 class LinuxFileOpenActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
