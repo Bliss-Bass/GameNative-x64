@@ -368,9 +368,10 @@ class LinuxDisplaySession private constructor(
         if (ubuntu) LinuxRootfs.writeFirefoxScale(rootfs, dpi)
         val settings = File(rootfs, "root/.xsettingsd")
         val text = settings.takeIf { it.isFile }?.readText() ?: return
-        val updated = text.lines().joinToString("\n") { line ->
+        val withDpi = text.lines().joinToString("\n") { line ->
             if (line.startsWith("Xft/DPI ")) "Xft/DPI ${dpi * 1024}" else line
         }
+        val updated = LinuxThemeSync.mergeThemeIntoXsettings(withDpi, LinuxThemeSync.isNight(context))
         if (updated == text) return
 
         settings.writeText(updated)

@@ -146,6 +146,7 @@ object LinuxProgramLauncher {
             // ALSA against Android's /dev/snd and media that needs an audio clock never starts.
             put("PULSE_SERVER", LinuxPulse.GUEST_SERVER)
             put("PULSE_LATENCY_MSEC", "60")
+            putAll(LinuxThemeSync.env(context))
             putAll(extraEnv)
         }
 

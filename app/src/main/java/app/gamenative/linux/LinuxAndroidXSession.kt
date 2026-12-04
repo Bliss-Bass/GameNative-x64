@@ -567,9 +567,12 @@ class LinuxAndroidXSession private constructor(
         val dir = configDir.apply { mkdirs() }
         // The shared file carries the font settings; only the DPI is this display's own.
         val shared = File(rootfs, "root/.xsettingsd").takeIf { it.isFile }?.readText().orEmpty()
-        val settings = shared.lines().filter { it.isNotBlank() && !it.startsWith("Xft/DPI ") } +
-            "Xft/DPI ${dpi * 1024}"
-        File(dir, "xsettingsd").writeText(settings.joinToString("\n", postfix = "\n"))
+        val settings = LinuxThemeSync.mergeThemeIntoXsettings(
+            shared.lines().filter { it.isNotBlank() && !it.startsWith("Xft/DPI ") }
+                .joinToString("\n") + "\nXft/DPI ${dpi * 1024}\n",
+            LinuxThemeSync.isNight(context),
+        )
+        File(dir, "xsettingsd").writeText(settings)
         // Xt merges $XENVIRONMENT over ~/.Xdefaults (see [graphicalEnv]).
         File(dir, "Xresources").writeText("Xft.dpi: $dpi\n")
         // A pid file, so [reloadXsettings] signals this display's daemon and no other. Under
@@ -639,6 +642,7 @@ class LinuxAndroidXSession private constructor(
     private fun graphicalEnv(): Map<String, String> = buildMap {
         put("DISPLAY", ":0")
         putAll(LinuxProgramLauncher.mesaEnv())
+        putAll(LinuxThemeSync.env(context))
         // Qt does not always honor XSETTINGS; pin the same matched DPI the server advertises.
         put("QT_FONT_DPI", sessionDpi.toString())
         put("XENVIRONMENT", "$guestConfigDir/Xresources")

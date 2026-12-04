@@ -112,8 +112,9 @@ To start over: **Linux Apps → trash icon (Reset Linux environment)**, or
   via a receiver or ROM addon init script (deferred pending idle-cost measurement)
 - **Per-app SmartDock DFC** - stub-hosted windows for per-Linux-app launch-mode overrides
   (SmartDock DFC currently keys on package name only)
-- **Theme sync** - propagate Android light/dark to guest `xsettingsd`, `GTK_THEME` and
-  `ADW_DEBUG_COLOR_SCHEME`
+- **Theme sync** - done for session start + live host uiMode changes via `LinuxThemeSync`
+  (`xsettingsd` Net/ThemeName, `GTK_THEME`, `ADW_DEBUG_COLOR_SCHEME`); apps that ignore
+  XSETTINGS still need a restart
 
 ## Upstream
 

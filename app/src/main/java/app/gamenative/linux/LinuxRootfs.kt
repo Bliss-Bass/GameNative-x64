@@ -386,7 +386,11 @@ object LinuxRootfs {
     /** The session's configuration files, all of which are safe to rewrite. */
     private fun configureSession(context: Context, rootfs: File) {
         LinuxDesktopConfig.writeWindowManagerConfigs(rootfs)
-        writeXsettings(rootfs, context.resources.displayMetrics.densityDpi)
+        writeXsettings(
+            rootfs,
+            context.resources.displayMetrics.densityDpi,
+            LinuxThemeSync.isNight(context),
+        )
         writeXdefaults(rootfs)
         writeFirefoxScale(rootfs, LinuxDisplayScale.xdpi(context.resources.displayMetrics.densityDpi))
         ensureFirefoxMediaCodecs(rootfs)
@@ -807,19 +811,24 @@ object LinuxRootfs {
      * so [LinuxDisplayScale] converts it rather than passing it through. The session rewrites
      * this file and signals xsettingsd if the density or the user's scale changes under it.
      */
-    private fun writeXsettings(rootfs: File, densityDpi: Int) {
+    private fun writeXsettings(rootfs: File, densityDpi: Int, night: Boolean) {
         val dpi = LinuxDisplayScale.xdpi(densityDpi)
-        File(rootfs, "root/.xsettingsd").writeText(
-            """
+        val body = """
             Xft/DPI ${dpi * 1024}
             Xft/Antialias 1
             Xft/Hinting 1
             Xft/HintStyle "hintslight"
             Xft/RGBA "rgb"
             Gdk/WindowScalingFactor 1
-            """.trimIndent() + "\n",
+            """.trimIndent()
+        File(rootfs, "root/.xsettingsd").writeText(
+            LinuxThemeSync.mergeThemeIntoXsettings(body, night),
         )
-        Timber.i("[LinuxRootfs]: xsettingsd configured for %d dpi", dpi)
+        Timber.i(
+            "[LinuxRootfs]: xsettingsd configured for %d dpi (%s)",
+            dpi,
+            if (night) "night" else "day",
+        )
     }
 
     private fun chmod(file: File, mode: Int) = RootfsArchive.chmod(file, mode)

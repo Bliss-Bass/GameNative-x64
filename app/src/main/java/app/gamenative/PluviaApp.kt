@@ -1,5 +1,7 @@
 package app.gamenative
 
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.StrictMode
@@ -15,6 +17,7 @@ import app.gamenative.events.EventDispatcher
 import app.gamenative.linux.LinuxAppReconciler
 import app.gamenative.linux.LinuxDistros
 import app.gamenative.linux.LinuxRootfs
+import app.gamenative.linux.LinuxThemeSync
 import app.gamenative.service.LinuxVtService
 import app.gamenative.mods.NexusAuthManager
 import app.gamenative.powercontrol.PowerManager
@@ -113,6 +116,15 @@ class PluviaApp : SplitCompatApplication() {
         PrefManager.init(this)
         NexusAuthManager.initialize(this)
         FrontendSyncManager.init(this)
+
+        // Android light/dark → guest GTK/xsettingsd for open Linux sessions.
+        registerComponentCallbacks(object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                appScope.launch { LinuxThemeSync.applyToRunningGuests(this@PluviaApp) }
+            }
+
+            override fun onLowMemory() = Unit
+        })
 
         // Initialize GOGConstants
         app.gamenative.service.gog.GOGConstants.init(this)
