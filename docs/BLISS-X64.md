@@ -104,17 +104,26 @@ To start over: **Linux Apps → trash icon (Reset Linux environment)**, or
 - Launcher entries are kept even when Android cannot decode their icon at scan time
 - Drawer-launched Linux apps get the app list as their task parent
 
+## Host-namespace Linux backend (Bass-only)
+
+PRoot remains the default everywhere. On Bass images that ship the linux-services hostns
+stack, Distros → **Linux runtime** can switch to **Native namespaces**. Guests run via a
+root init daemon (`gamenative-hostnsd`) and an unprivileged client
+(`/system/bin/gamenative-hostns-client`): app processes have `NO_NEW_PRIVS`, so the setuid
+wrapper alone cannot elevate. The daemon `unshare`s a mount namespace and chroots into the
+Ubuntu rootfs (overlay under `files/linux/hostns-overlay/`). It never bind-mounts the host's
+whole `/dev` (that wiped binder nodes in early spikes).
+
+- Binaries/scripts: `vendor/ax86-lite/addons/linux-services/.../hostns/`
+- Socket: `/dev/socket/gamenative_hostns`
+- AIDL: `org.ax86.linuxservices.ILinuxRuntime` (optional; GNX prefers the client binary)
+- Jobs: optional `"backend":"hostns"` in the job JSON
+- Stock Googlebook / Play installs: client/daemon absent → UI stays on PRoot only
+
 ## Roadmap
 
 - **R8 minification** - fix the Compose recomposition loop ANR so release builds can drop
   `-PnoMinify=true`
-- **Boot sessions** - an `AT_BOOT` session mode that starts a Linux session at device boot
-  via a receiver or ROM addon init script (deferred pending idle-cost measurement)
-- **Per-app SmartDock DFC** - stub-hosted windows for per-Linux-app launch-mode overrides
-  (SmartDock DFC currently keys on package name only)
-- **Theme sync** - done for session start + live host uiMode changes via `LinuxThemeSync`
-  (`xsettingsd` Net/ThemeName, `GTK_THEME`, `ADW_DEBUG_COLOR_SCHEME`); apps that ignore
-  XSETTINGS still need a restart
 
 ## Upstream
 

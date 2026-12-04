@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
+import app.gamenative.linux.LinuxBackend
 import app.gamenative.linux.LinuxDesktopSessions
 import app.gamenative.linux.LinuxDistro
 import app.gamenative.linux.LinuxDistroCatalog
@@ -184,6 +185,7 @@ fun LinuxDistrosScreen(onBack: () -> Unit) {
             }
 
             Divider()
+            BackendSection(version = version)
             DesktopSection(version = version, work = running, onWork = { key, block -> DistroWork.run(context, key, block) })
 
             Divider()
@@ -274,6 +276,41 @@ private fun DistroRow(
             }
         }
         work?.let { Progress(it) }
+    }
+}
+
+@Composable
+private fun BackendSection(version: Int) {
+    val context = LocalContext.current
+    val hostnsOk = remember(version) { LinuxBackend.isHostnsAvailable() }
+    var backend by remember(version) { mutableStateOf(LinuxBackend.current(context)) }
+    Section(R.string.linux_backend_section, R.string.linux_backend_section_hint)
+    val choices = buildList {
+        add(stringResource(R.string.linux_backend_proot) to LinuxBackend.PROOT)
+        if (hostnsOk) {
+            add(stringResource(R.string.linux_backend_hostns) to LinuxBackend.HOSTNS)
+        }
+    }
+    LabeledChoice(
+        label = stringResource(R.string.linux_backend_label),
+        value = when (backend) {
+            LinuxBackend.PROOT -> stringResource(R.string.linux_backend_proot)
+            LinuxBackend.HOSTNS -> stringResource(R.string.linux_backend_hostns)
+        },
+        choices = choices,
+        tag = "linux_backend",
+        onChoose = {
+            backend = it
+            LinuxBackend.set(context, it)
+        },
+    )
+    if (!hostnsOk) {
+        Text(
+            text = stringResource(R.string.linux_backend_hostns_unavailable),
+            style = MaterialTheme.typography.bodySmall,
+            color = PluviaTheme.colors.textMuted,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
     }
 }
 

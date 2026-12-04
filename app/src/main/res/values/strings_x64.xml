@@ -75,6 +75,12 @@
     <string name="linux_distro_failed">%1$s: %2$s</string>
     <string name="linux_desktop_section">Desktop</string>
     <string name="linux_desktop_section_hint">What the Linux Session window opens. Openbox is the default and the smallest; the others are full desktops that run over Xtigervnc and take a few hundred MB to install.</string>
+    <string name="linux_backend_section">Linux runtime</string>
+    <string name="linux_backend_section_hint">How Linux programs are started. PRoot works everywhere. Native namespaces need the Bass Linux Services helper and skip PRoot limits (sandboxes, fake root).</string>
+    <string name="linux_backend_label">Runtime</string>
+    <string name="linux_backend_proot">PRoot (default)</string>
+    <string name="linux_backend_hostns">Native namespaces (Bass)</string>
+    <string name="linux_backend_hostns_unavailable">Native namespaces unavailable on this device</string>
     <string name="linux_desktop_distro">Distro</string>
     <string name="linux_desktop_session">Session</string>
     <string name="linux_desktop_session_not_installed">%1$s (not installed)</string>

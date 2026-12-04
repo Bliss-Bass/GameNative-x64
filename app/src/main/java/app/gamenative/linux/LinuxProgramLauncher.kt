@@ -200,6 +200,18 @@ object LinuxProgramLauncher {
         onTerminated: ((Int) -> Unit)? = null,
         rootfs: File = LinuxRootfs.rootfsDir(context),
     ): Int {
+        if (LinuxBackend.current(context) == LinuxBackend.HOSTNS) {
+            Timber.i("[LinuxProgramLauncher]: exec hostns %s", argv)
+            return HostnsLauncher.exec(
+                context = context,
+                argv = argv,
+                cwd = cwd,
+                rootfs = rootfs,
+                display = displayFromEnv(extraEnv),
+                displaySocketDir = displaySocketDir,
+                onTerminated = onTerminated,
+            )
+        }
         val command = buildCommand(context, argv, cwd, extraEnv, displaySocketDir, extraBinds, rootfs)
         Timber.i("[LinuxProgramLauncher]: exec %s", argv)
         return ProcessHelper.exec(
@@ -241,6 +253,19 @@ object LinuxProgramLauncher {
         extraBinds: List<String> = emptyList(),
         rootfs: File = LinuxRootfs.rootfsDir(context),
     ): Process? {
+        if (LinuxBackend.current(context) == LinuxBackend.HOSTNS) {
+            Timber.i("[LinuxProgramLauncher]: start hostns %s", argv)
+            return HostnsLauncher.start(
+                context = context,
+                argv = argv,
+                tag = tag,
+                cwd = cwd,
+                extraEnv = extraEnv,
+                rootfs = rootfs,
+                display = displayFromEnv(extraEnv),
+                displaySocketDir = displaySocketDir,
+            )
+        }
         val guestArgv = argvForRootGuest(argv)
         val command = buildCommand(context, guestArgv, cwd, extraEnv, displaySocketDir, extraBinds, rootfs)
         Timber.i("[LinuxProgramLauncher]: start %s", guestArgv)
@@ -255,6 +280,9 @@ object LinuxProgramLauncher {
         drain(process.errorStream, tag)
         return process
     }
+
+    private fun displayFromEnv(extraEnv: Map<String, String>): String? =
+        extraEnv["DISPLAY"]?.takeIf { it.isNotBlank() }
 
     /**
      * Host paths bound into the guest for Android-X graphical clients (DRI3 / GBM).
@@ -301,13 +329,45 @@ object LinuxProgramLauncher {
         extraEnv: Map<String, String> = emptyMap(),
         timeoutSeconds: Int = 30,
         rootfs: File = LinuxRootfs.rootfsDir(context),
-    ): String = ProcessHelper.execWithOutput(
-        buildCommand(context, argv, cwd, extraEnv, rootfs = rootfs),
-        prootEnv(context, rootfs).toStringArray(),
-        rootfs,
-        true,
-        timeoutSeconds,
-    )
+    ): String {
+        if (LinuxBackend.current(context) == LinuxBackend.HOSTNS) {
+            val process = HostnsLauncher.start(
+                context = context,
+                argv = argv,
+                tag = "hostns-out",
+                cwd = cwd,
+                extraEnv = extraEnv,
+                rootfs = rootfs,
+                display = displayFromEnv(extraEnv),
+                displaySocketDir = null,
+            ) ?: return ""
+            return runCatching {
+                val out = StringBuilder()
+                val reader = process.inputStream.bufferedReader()
+                val deadline = System.nanoTime() + timeoutSeconds * 1_000_000_000L
+                while (System.nanoTime() < deadline) {
+                    if (reader.ready()) {
+                        val line = reader.readLine() ?: break
+                        out.appendLine(line)
+                    } else if (!process.isAlive) {
+                        reader.forEachLine { out.appendLine(it) }
+                        break
+                    } else {
+                        Thread.sleep(20)
+                    }
+                }
+                if (process.isAlive) process.destroyForcibly()
+                out.toString()
+            }.getOrDefault("")
+        }
+        return ProcessHelper.execWithOutput(
+            buildCommand(context, argv, cwd, extraEnv, rootfs = rootfs),
+            prootEnv(context, rootfs).toStringArray(),
+            rootfs,
+            true,
+            timeoutSeconds,
+        )
+    }
 
     /**
      * The X server's socket directory, or null when no session is running. Callers that

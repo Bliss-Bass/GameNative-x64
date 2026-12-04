@@ -105,6 +105,13 @@ object ProcessInspector {
                 put("cpuSeconds", p.cpuTicks.toDouble() / ticksPerSecond)
                 cpu?.let { put("cpuPercent", Math.round(it * 10) / 10.0) }
                 put("proot", p.name.startsWith("libproot") || p.cmdline.contains("libproot-linux.so"))
+                put(
+                    "hostns",
+                    p.name == "gamenative-hostns" ||
+                        p.name == "gamenative-hostnsd" ||
+                        p.name == "gamenative-hostns-client" ||
+                        p.cmdline.contains("gamenative-hostns"),
+                )
                 put("owner", owner ?: if (underApp) "session" else "orphan")
             })
         }

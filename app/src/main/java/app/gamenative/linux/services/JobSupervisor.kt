@@ -4,7 +4,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.os.SystemClock
 import app.gamenative.linux.GuestProcesses
+import app.gamenative.linux.HostnsLauncher
 import app.gamenative.linux.LinuxAppIds
+import app.gamenative.linux.LinuxBackend
 import app.gamenative.linux.LinuxDistroCatalog
 import app.gamenative.linux.LinuxDistros
 import app.gamenative.linux.LinuxProgramLauncher
@@ -384,7 +386,7 @@ object JobSupervisor {
             runner.startedAt = SystemClock.elapsedRealtime()
             runner.startedWallMs = System.currentTimeMillis()
         }
-        logs.note(job.id, job.logMaxBytes, "started (proot pid $pid)")
+        logs.note(job.id, job.logMaxBytes, "started (pid $pid)")
         publish(runner)
 
         Thread({
@@ -395,6 +397,16 @@ object JobSupervisor {
 
     private fun startService(job: LinuxJob): Process {
         val rootfs = rootfsOf(job) ?: throw IllegalStateException("${LinuxDistroCatalog.nameOf(job.distro)} is not installed")
+        val useHostns = job.backend == "hostns" ||
+            (job.backend.isNullOrBlank() && LinuxBackend.current(appContext) == LinuxBackend.HOSTNS)
+        if (useHostns) {
+            return HostnsLauncher.start(
+                context = appContext,
+                argv = "/bin/sh $SCRIPT_DIR/${job.id}.sh",
+                tag = "job-${job.id}",
+                rootfs = rootfs,
+            ) ?: throw IllegalStateException("hostns start failed for ${job.id}")
+        }
         val argv = LinuxProgramLauncher.buildArgv(
             appContext,
             listOf("/bin/sh", "$SCRIPT_DIR/${job.id}.sh"),

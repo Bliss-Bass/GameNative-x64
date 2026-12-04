@@ -26,6 +26,11 @@ data class LinuxJob(
     val logMaxBytes: Long,
     /** The distro it runs in: Ubuntu, Debian or Arch. Ubuntu when unset, where jobs always ran. */
     val distro: String = LinuxDistroCatalog.UBUNTU,
+    /**
+     * Spawn backend: `"proot"`, `"hostns"`, or null to use GameNative's Distros runtime preference.
+     * Hostns is Bass-only (setuid helper); ignored when unavailable.
+     */
+    val backend: String? = null,
 ) {
 
     enum class Type(val key: String) {
@@ -118,6 +123,12 @@ data class LinuxJob(
             val known = LinuxDistroCatalog.byId(distro) ?: throw IllegalArgumentException("job $id: unknown distro \"$distro\"")
             // Experimental distros get the terminal and nothing else; jobs are one of the integrations.
             require(known.supported) { "job $id: ${known.displayName} is experimental and cannot run jobs" }
+            val backend = o.optString("backend").ifBlank { null }?.lowercase()
+            if (backend != null) {
+                require(backend == "proot" || backend == "hostns") {
+                    "job $id: backend must be \"proot\" or \"hostns\""
+                }
+            }
 
             return LinuxJob(
                 id = id,
@@ -135,6 +146,7 @@ data class LinuxJob(
                 ),
                 logMaxBytes = logKb.coerceIn(16, MAX_LOG_KB) * 1024,
                 distro = distro,
+                backend = backend,
             )
         }
     }

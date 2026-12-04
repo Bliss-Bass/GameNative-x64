@@ -38,7 +38,7 @@ object GuestProcesses {
      */
     fun end(process: Process, pid: Int, label: String) {
         val guests = descendantsOf(pid)
-        Timber.i("[GuestProcesses]: stopping %s (proot pid %d, %d guest processes)", label, pid, guests.size)
+        Timber.i("[GuestProcesses]: stopping %s (host pid %d, %d guest processes)", label, pid, guests.size)
 
         (guests + pid).forEach { runCatching { ProcessHelper.terminateProcess(it) } }
 
@@ -64,10 +64,10 @@ object GuestProcesses {
         val stubborn = (guests + pid).filter(::isAlive)
 
         if (stubborn.isEmpty()) {
-            Timber.i("[GuestProcesses]: %s stopped (proot exit %s, %d killed)", label, exit, killed.size)
+            Timber.i("[GuestProcesses]: %s stopped (host exit %s, %d killed)", label, exit, killed.size)
         } else {
             Timber.w(
-                "[GuestProcesses]: %s left %d processes alive after SIGKILL: %s (proot exit %s)",
+                "[GuestProcesses]: %s left %d processes alive after SIGKILL: %s (host exit %s)",
                 label, stubborn.size, stubborn.joinToString(), exit,
             )
         }
