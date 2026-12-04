@@ -209,7 +209,9 @@ class RfbClient(
             MSG_BELL -> Unit
             MSG_SERVER_CUT_TEXT -> {
                 input.skipBytes(3)
-                observer?.onServerCutText(readLatin1String())
+                val cut = readLatin1String()
+                Timber.i("[RfbClient]: ServerCutText %d chars", cut.length)
+                observer?.onServerCutText(cut)
             }
             else -> throw IOException("Unknown server message type $type")
         }

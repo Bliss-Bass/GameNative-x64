@@ -247,6 +247,7 @@ class RfbView(
     override fun onServerCutText(text: String) {
         if (text == lastClipboardText) return
         lastClipboardText = text
+        Timber.i("[RfbView]: ServerCutText → Android clipboard (%d chars)", text.length)
         mainHandler.post {
             runCatching {
                 clipboard?.setPrimaryClip(ClipData.newPlainText("linux", text))
@@ -273,6 +274,7 @@ class RfbView(
         }.getOrNull() ?: return
         if (text.isEmpty() || text == lastClipboardText) return
         lastClipboardText = text
+        Timber.i("[RfbView]: Android clipboard → ClientCutText (%d chars)", text.length)
         submit(InputEvent.CutText(text))
     }
 

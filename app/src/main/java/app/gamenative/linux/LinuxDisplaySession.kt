@@ -44,6 +44,12 @@ class LinuxDisplaySession private constructor(
     private var settings: Process? = null
     private var panel: Process? = null
 
+    /**
+     * Bridges the X CLIPBOARD/PRIMARY selections into RFB cut-text for the Android presenter.
+     * Without this helper, TigerVNC accepts ClientCutText but never emits ServerCutText.
+     */
+    private var vncClipboard: Process? = null
+
     /** Keeps application windows filling the display; see [LinuxDesktopConfig.FIT_WINDOWS]. */
     private var fitter: Process? = null
 
@@ -205,6 +211,11 @@ class LinuxDisplaySession private constructor(
             ) ?: throw IOException("Could not start the X server")
 
             awaitGreeting()
+
+            // Clipboard X11 → RFB: Xtigervnc alone does not watch X selections for clients.
+            if (File(rootfs, "usr/bin/vncconfig").exists()) {
+                vncClipboard = start("/usr/bin/vncconfig -nowin", tag = "vncconfig")
+            }
 
             val desktop = mode == LinuxDesktopConfig.Mode.DESKTOP
             val rc = if (desktop) LinuxDesktopConfig.DESKTOP_RC else LinuxDesktopConfig.APP_RC
@@ -435,7 +446,8 @@ class LinuxDisplaySession private constructor(
                 fitter to "fit-windows",
                 panel to "tint2",
                 settings to "xsettingsd",
-                wm to "openbox",
+                vncClipboard to "vncconfig",
+                wm to "session",
                 server to "Xtigervnc",
             )
                 .mapNotNull { (process, label) -> process?.let { it to label } }
@@ -455,6 +467,7 @@ class LinuxDisplaySession private constructor(
         fitter = null
         panel = null
         settings = null
+        vncClipboard = null
         wm = null
         server = null
 
