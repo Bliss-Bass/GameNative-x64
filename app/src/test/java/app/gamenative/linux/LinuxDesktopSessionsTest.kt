@@ -27,6 +27,15 @@ class LinuxDesktopSessionsTest {
     }
 
     @Test
+    fun atBootDefaultsOffAndPersists() {
+        assertFalse(LinuxDesktopSessions.atBoot(context))
+        LinuxDesktopSessions.setAtBoot(context, true)
+        assertTrue(LinuxDesktopSessions.atBoot(context))
+        LinuxDesktopSessions.setAtBoot(context, false)
+        assertFalse(LinuxDesktopSessions.atBoot(context))
+    }
+
+    @Test
     fun everySessionHasPackagesForEveryPackageManager() {
         for (session in LinuxDesktopSessions.Session.entries) {
             for (pm in LinuxPackageManager.entries) {

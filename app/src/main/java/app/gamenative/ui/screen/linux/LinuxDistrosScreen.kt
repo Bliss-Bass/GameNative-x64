@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -326,6 +327,36 @@ private fun DesktopSection(
             onChoose = {
                 entry = it
                 LinuxDesktopSessions.selectEntry(context, distroId, it.id)
+            },
+        )
+    }
+
+    var atBoot by remember(version) { mutableStateOf(LinuxDesktopSessions.atBoot(context)) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = stringResource(R.string.linux_desktop_at_boot),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = stringResource(R.string.linux_desktop_at_boot_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = PluviaTheme.colors.textMuted,
+            )
+        }
+        Switch(
+            modifier = Modifier.testTag("desktop_at_boot"),
+            checked = atBoot,
+            onCheckedChange = {
+                atBoot = it
+                LinuxDesktopSessions.setAtBoot(context, it)
             },
         )
     }

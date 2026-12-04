@@ -213,6 +213,19 @@ class LinuxJobService : Service() {
             }
         }
 
+        override fun desktopIntent(): PendingIntent? = asSelf {
+            if (LinuxDistros.integrated(this@LinuxJobService).isEmpty()) {
+                null
+            } else {
+                PendingIntent.getActivity(
+                    this@LinuxJobService,
+                    DESKTOP_REQUEST_CODE,
+                    LinuxSessionActivity.desktopIntent(this@LinuxJobService),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            }
+        }
+
         override fun registerCallback(callback: ILinuxJobCallback?) {
             enforce()
             callback?.let { synchronized(callbacks) { callbacks.register(it) } }
@@ -226,13 +239,15 @@ class LinuxJobService : Service() {
 
     companion object {
         /**
-         * 3: jobs take a "distro" (Ubuntu, Debian or Arch; Ubuntu when unset), status and the
-         * untracked list report one, and environment() lists the distros and the default one.
+         * 4: desktopIntent() plus environment() desktopAtBoot / desktopAtBootDelaySec for
+         * linux-services opt-in desktop-at-boot. 3 added per-job distro + distro list in
+         * environment(); 2 added environment() / installEnvironment() / terminalIntent().
          */
-        const val API_VERSION = 3
+        const val API_VERSION = 4
 
         private const val TERMINAL_SESSION = "linux-terminal"
         private const val TERMINAL_REQUEST_CODE = 0x7e57
+        private const val DESKTOP_REQUEST_CODE = 0x7e58
 
         /** Jobs to keep running, or an environment install under way: either needs the foreground. */
         private val busy: StateFlow<Boolean> =

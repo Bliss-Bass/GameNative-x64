@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import app.gamenative.PrefManager
+import app.gamenative.R
 import app.gamenative.enums.AppTheme
 import app.gamenative.linux.LinuxAppIds
 import app.gamenative.linux.LinuxAppStubs
@@ -64,11 +65,12 @@ class LinuxSessionActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(state)
 
-        val argv = intent.getStringExtra(EXTRA_ARGV)
-        val entryId = intent.data?.lastPathSegment
+        val desktop = intent.getBooleanExtra(EXTRA_DESKTOP, false)
+        val argv = intent.getStringExtra(EXTRA_ARGV)?.takeIf { it.isNotBlank() }
+        val entryId = if (desktop) null else intent.data?.lastPathSegment
         val label = intent.getStringExtra(EXTRA_LABEL)
 
-        if (argv.isNullOrBlank()) {
+        if (!desktop && argv == null) {
             // Nothing to run. Reachable only from a malformed intent, and there is no window
             // worth showing for it.
             Timber.w("[LinuxSessionActivity]: no command in %s", intent)
@@ -76,7 +78,11 @@ class LinuxSessionActivity : ComponentActivity() {
             return
         }
 
-        Timber.i("[LinuxSessionActivity]: opening %s (%s)", label ?: entryId ?: "linux app", argv)
+        Timber.i(
+            "[LinuxSessionActivity]: opening %s (%s)",
+            label ?: entryId ?: if (desktop) "desktop" else "linux app",
+            argv ?: "desktop",
+        )
         applySessionCaption(label, entryId)
 
         AppUiScale.syncFromPrefs()
@@ -226,6 +232,8 @@ class LinuxSessionActivity : ComponentActivity() {
 
         private const val EXTRA_ARGV = "linux_argv"
         private const val EXTRA_LABEL = "linux_label"
+        /** Bare desktop session (no guest command); pairs with null argv in [LinuxDesktopScreen]. */
+        private const val EXTRA_DESKTOP = "linux_desktop"
 
         /**
          * Opens [argv]'s window: through the application's all-apps stub when it has one that
@@ -278,5 +286,14 @@ class LinuxSessionActivity : ComponentActivity() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
             }
         }
+
+        /** Intent for the chosen Linux desktop session in its own window (desktop-at-boot). */
+        fun desktopIntent(context: Context): Intent =
+            Intent(context, LinuxSessionActivity::class.java).apply {
+                data = "gamenative://linux/desktop".toUri()
+                putExtra(EXTRA_DESKTOP, true)
+                putExtra(EXTRA_LABEL, context.getString(R.string.linux_desktop_title))
+                addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+            }
     }
 }

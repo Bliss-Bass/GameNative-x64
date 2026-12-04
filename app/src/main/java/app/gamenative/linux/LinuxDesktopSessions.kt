@@ -74,6 +74,13 @@ object LinuxDesktopSessions {
 
     private const val PREFS = "linux_desktop_sessions"
     private const val KEY_DISTRO = "distro"
+    private const val KEY_AT_BOOT = "at_boot"
+
+    /**
+     * Seconds linux-services waits after boot before opening the desktop when [atBoot] is on.
+     * Gives the UI and displays time to settle; keeps idle cost off the critical boot path.
+     */
+    const val AT_BOOT_DELAY_SEC = 20
 
     /** X server binaries by name: Debian's packaging renames TigerVNC's Xvnc. */
     val X_SERVERS = listOf("usr/bin/Xtigervnc", "usr/bin/Xvnc")
@@ -132,6 +139,16 @@ object LinuxDesktopSessions {
 
     fun setDesktopDistro(context: Context, distroId: String) {
         prefs(context).edit().putString(KEY_DISTRO, distroId).apply()
+    }
+
+    /**
+     * Whether linux-services should open the chosen Linux desktop once per boot.
+     * Off by default: a full desktop holds an X server and session for the whole boot.
+     */
+    fun atBoot(context: Context): Boolean = prefs(context).getBoolean(KEY_AT_BOOT, false)
+
+    fun setAtBoot(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AT_BOOT, enabled).apply()
     }
 
     /** [distroId]'s session pack id while that pack is installed; used by install helpers. */

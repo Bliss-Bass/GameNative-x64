@@ -81,6 +81,8 @@
     <string name="linux_desktop_session_install_pack">Install desktop</string>
     <string name="linux_desktop_session_install">Install %1$s</string>
     <string name="linux_desktop_session_remove">Remove %1$s</string>
+    <string name="linux_desktop_at_boot">Start desktop at boot</string>
+    <string name="linux_desktop_at_boot_summary">Opens this session once after boot (via Linux Services). Off by default — a desktop keeps an X server running.</string>
     <string name="linux_vt_section">Virtual consoles</string>
     <string name="linux_vt_section_hint">Ctrl+Alt+F4 to F6. Each console can run any installed distro, with its own shell and user. Changes apply when you switch to the console again.</string>
     <string name="linux_vt_unavailable">Virtual consoles need Bass OS.</string>

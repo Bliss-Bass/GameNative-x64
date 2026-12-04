@@ -84,4 +84,12 @@ interface ILinuxJobEngine {
 
     /** A new xterm window in the environment, or null when it has no graphical session yet. */
     PendingIntent terminalIntent();
+
+    // --- API 4. Appended, so the transaction codes above keep their values. ---
+
+    /**
+     * The Linux desktop window (chosen distro + xsessions entry), or null when no integrated
+     * distro is ready. Used by linux-services for opt-in desktop-at-boot.
+     */
+    PendingIntent desktopIntent();
 }

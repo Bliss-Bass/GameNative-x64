@@ -2,6 +2,7 @@ package app.gamenative.linux.services
 
 import android.content.Context
 import android.os.StatFs
+import app.gamenative.linux.LinuxDesktopSessions
 import app.gamenative.linux.LinuxDistroCatalog
 import app.gamenative.linux.LinuxDistros
 import app.gamenative.linux.LinuxGraphics
@@ -61,6 +62,9 @@ object EnvironmentInstaller {
         put("displaySession", installed && LinuxGraphics.isReady(context, defaultId))
         put("available", LinuxProgramLauncher.isAvailable(context))
         put("defaultDistro", defaultId)
+        // Opt-in desktop-at-boot for linux-services (API 4 desktopIntent); default off for idle cost.
+        put("desktopAtBoot", LinuxDesktopSessions.atBoot(context))
+        put("desktopAtBootDelaySec", LinuxDesktopSessions.AT_BOOT_DELAY_SEC)
         put(
             "distros",
             JSONArray(
