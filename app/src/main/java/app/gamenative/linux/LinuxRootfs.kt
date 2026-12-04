@@ -123,6 +123,8 @@ object LinuxRootfs {
         "wmctrl",
         "xfonts-base",
         "fonts-dejavu-core",
+        // Hostns sessions drop to an app-uid user; passwordless sudo is how that user reaches root.
+        "sudo",
     )
 
     /**
@@ -157,6 +159,7 @@ object LinuxRootfs {
         // loader here. Presence is how we know ensureDisplaySession pulled the package in.
         "usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-svg.so",
         "usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "usr/bin/sudo",
     )
 
     private const val URL =
