@@ -3,9 +3,9 @@ package app.gamenative.ui
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import app.gamenative.R
 import app.gamenative.linux.LinuxFileAssociations
+import app.gamenative.ui.util.SnackbarManager
 import timber.log.Timber
 
 /**
@@ -27,7 +27,8 @@ class LinuxFileOpenActivity : Activity() {
             .onFailure { Timber.e(it, "[LinuxFileOpenActivity]: open failed for %s", uri) }
             .getOrDefault(false)
         if (!ok) {
-            Toast.makeText(this, R.string.linux_file_open_failed, Toast.LENGTH_LONG).show()
+            // NoDisplay trampoline: Snackbar shows if MainActivity is (or becomes) visible.
+            SnackbarManager.show(getString(R.string.linux_file_open_failed))
         }
         finish()
     }

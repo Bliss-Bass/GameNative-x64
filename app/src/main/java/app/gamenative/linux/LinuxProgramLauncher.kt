@@ -105,12 +105,16 @@ object LinuxProgramLauncher {
         // env rather than exec'ing the program directly: PRoot passes the host environment
         // through, and the guest needs a glibc-shaped one.
         argv += "/usr/bin/env"
-        argv += guestEnv(displaySocketDir != null, extraEnv).map { (key, value) -> "$key=$value" }
+        argv += guestEnv(context, displaySocketDir != null, extraEnv).map { (key, value) -> "$key=$value" }
         argv += guestArgv
         return argv
     }
 
-    private fun guestEnv(hasDisplay: Boolean, extraEnv: Map<String, String>): Map<String, String> =
+    private fun guestEnv(
+        context: Context,
+        hasDisplay: Boolean,
+        extraEnv: Map<String, String>,
+    ): Map<String, String> =
         buildMap {
             put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
             put("HOME", GUEST_HOME)
