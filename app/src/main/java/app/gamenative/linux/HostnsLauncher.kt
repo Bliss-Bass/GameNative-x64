@@ -28,6 +28,8 @@ object HostnsLauncher {
         rootfs: File = LinuxRootfs.rootfsDir(context),
         display: String? = null,
         displaySocketDir: File? = null,
+        keepRoot: Boolean = false,
+        drainOutput: Boolean = true,
     ): Process? {
         val tokens = tokenize(LinuxProgramLauncher.argvForRootGuest(argv))
         if (tokens.isEmpty()) return null
@@ -57,6 +59,7 @@ object HostnsLauncher {
             if (envFile != null) {
                 add("--env-file"); add(envFile.absolutePath)
             }
+            if (keepRoot) add("--keep-root")
             add("--")
             addAll(tokens)
         }
@@ -72,7 +75,7 @@ object HostnsLauncher {
 
         val pid = LinuxProgramLauncher.pidOf(process)
         if (pid > 0) directPids[pid] = process
-        drain(process, tag)
+        if (drainOutput) drain(process, tag)
         return process
     }
 
@@ -83,11 +86,12 @@ object HostnsLauncher {
         rootfs: File = LinuxRootfs.rootfsDir(context),
         display: String? = null,
         displaySocketDir: File? = null,
+        keepRoot: Boolean = false,
         onTerminated: ((Int) -> Unit)? = null,
     ): Int {
         val process = start(
             context, argv, tag = "hostns-exec", cwd = cwd, rootfs = rootfs,
-            display = display, displaySocketDir = displaySocketDir,
+            display = display, displaySocketDir = displaySocketDir, keepRoot = keepRoot,
         ) ?: return -1
         val pid = LinuxProgramLauncher.pidOf(process)
         Thread({
@@ -96,6 +100,50 @@ object HostnsLauncher {
             onTerminated?.invoke(code)
         }, "hostns-wait-$pid").apply { isDaemon = true }.start()
         return pid
+    }
+
+    /**
+     * Runs [argv] to completion (optionally as real root) and returns the exit code.
+     * Does not log stdout line-by-line — callers that must not leak secrets use this.
+     */
+    fun runAwait(
+        context: Context,
+        argv: String,
+        cwd: String = LinuxProgramLauncher.GUEST_HOME,
+        rootfs: File = LinuxRootfs.rootfsDir(context),
+        keepRoot: Boolean = false,
+        timeoutSeconds: Int = 60,
+    ): Int {
+        val process = start(
+            context = context,
+            argv = argv,
+            tag = "hostns-await",
+            cwd = cwd,
+            rootfs = rootfs,
+            keepRoot = keepRoot,
+            drainOutput = false,
+        ) ?: return -1
+        val pid = LinuxProgramLauncher.pidOf(process)
+        // Discard stdout without Timber (callers may be applying secrets).
+        Thread({
+            runCatching {
+                val buf = ByteArray(4096)
+                while (process.inputStream.read(buf) >= 0) {
+                    // drop
+                }
+            }
+        }, "hostns-await-drain").apply { isDaemon = true }.start()
+        return try {
+            val finished = process.waitFor(timeoutSeconds.toLong(), java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                -1
+            } else {
+                process.exitValue()
+            }
+        } finally {
+            directPids.remove(pid)
+        }
     }
 
     fun stopPid(pid: Int): Boolean {
