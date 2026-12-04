@@ -14,9 +14,9 @@ import timber.log.Timber
  * The desktops the "Linux desktop" window can run, and which one it runs.
  *
  * The picker lists whatever is installed: Ubuntu's built-in Openbox session, plus every
- * `/usr/share/xsessions/*.desktop` (and `/usr/local/share/xsessions`) in the distro. Optional
- * [Session] packs remain only as one-tap installs for common desktops; they are not a second
- * parallel picker.
+ * `.desktop` entry under `/usr/share/xsessions` (and `/usr/local/share/xsessions`) in the
+ * distro. Optional [Session] packs remain only as one-tap installs for common desktops; they
+ * are not a second picker.
  *
  * Full desktops run over Xtigervnc: the Android X server lacks the extensions a compositing
  * window manager probes for. None of them may start systemd or a compositor: there is no init
