@@ -587,6 +587,9 @@ class LinuxAndroidXSession private constructor(
         )
         // Android X has no RENDER, so Xft faceName leaves xterm with nothing to draw.
         // Core fonts + server-side ImageText/PolyText are what work here; keep faceSize out.
+        // useSharedMemory must stay false: under hostns, real SysV shmget succeeds but this
+        // server only understands ashmem segments from libandroid-sysvshm. A mismatched
+        // ShmAttach leaves xterm blocked in poll once the window starts scrolling.
         File(rootfs, "root/.Xdefaults").writeText(
             """
             XTerm*font: fixed
@@ -595,10 +598,12 @@ class LinuxAndroidXSession private constructor(
             XTerm*foreground: white
             XTerm*scrollBar: false
             XTerm*saveLines: 4096
+            XTerm*useSharedMemory: false
             UXTerm*font: fixed
             UXTerm*toolBar: false
             UXTerm*background: black
             UXTerm*foreground: white
+            UXTerm*useSharedMemory: false
             """.trimIndent() + "\n",
         )
     }

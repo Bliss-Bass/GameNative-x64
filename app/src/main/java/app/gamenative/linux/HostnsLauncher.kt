@@ -38,6 +38,7 @@ object HostnsLauncher {
 
         val overlay = LinuxBackend.overlayDir(context, distroIdFor(rootfs, context))
         val sound = LinuxPulse.hostSocketDir(context).apply { mkdirs() }
+        val envFile = writeEnvFile(overlay, extraEnv, displaySocketDir != null)
         val cmd = buildList {
             add(CLIENT)
             add("exec")
@@ -53,6 +54,9 @@ object HostnsLauncher {
                 add("--x11-unix"); add(displaySocketDir.absolutePath)
             }
             add("--sound"); add(sound.absolutePath)
+            if (envFile != null) {
+                add("--env-file"); add(envFile.absolutePath)
+            }
             add("--")
             addAll(tokens)
         }
@@ -60,7 +64,10 @@ object HostnsLauncher {
         Timber.i("[HostnsLauncher]: start %s", cmd.joinToString(" "))
         val process = runCatching {
             ProcessBuilder(cmd).redirectErrorStream(true).start()
-        }.onFailure { Timber.e(it, "[HostnsLauncher]: start failed") }.getOrNull()
+        }.onFailure {
+            Timber.e(it, "[HostnsLauncher]: start failed")
+            envFile?.delete()
+        }.getOrNull()
             ?: return null
 
         val pid = LinuxProgramLauncher.pidOf(process)
@@ -117,6 +124,43 @@ object HostnsLauncher {
         val ubuntu = LinuxRootfs.rootfsDir(context).absolutePath
         if (rootfs.absolutePath == ubuntu) return LinuxDistroCatalog.UBUNTU
         return rootfs.parentFile?.name ?: "unknown"
+    }
+
+    /**
+     * Guest KEY=VAL lines for [gamenative-hostns-inner.sh]. Skips DISPLAY (passed as
+     * --display) and blanks. Values must not contain spaces or newlines.
+     */
+    private fun writeEnvFile(
+        overlay: File,
+        extraEnv: Map<String, String>,
+        graphical: Boolean,
+    ): File? {
+        val env = linkedMapOf<String, String>()
+        if (graphical) {
+            env.putAll(LinuxProgramLauncher.mesaEnv())
+            env["MOZ_DISABLE_CONTENT_SANDBOX"] = "1"
+            env["MOZ_DISABLE_GMP_SANDBOX"] = "1"
+            env["MOZ_DISABLE_RDD_SANDBOX"] = "1"
+            env["MOZ_SHM_NO_SEALS"] = "1"
+            env["MOZ_DISABLE_UTILITY_SANDBOX"] = "1"
+        }
+        extraEnv.forEach { (k, v) ->
+            if (k == "DISPLAY" || k == "PATH" || k == "HOME" || k == "TERM" || k == "LANG" ||
+                k == "XDG_RUNTIME_DIR" || k == "TMPDIR" || k == "PULSE_SERVER"
+            ) {
+                return@forEach
+            }
+            if (v.isNotEmpty() && !v.contains('\n') && !v.contains(' ')) env[k] = v
+        }
+        if (env.isEmpty()) return null
+        return runCatching {
+            File(overlay, "hn-env-${System.nanoTime()}.env").apply {
+                overlay.mkdirs()
+                writeText(env.entries.joinToString("\n") { "${it.key}=${it.value}" } + "\n")
+            }
+        }.onFailure {
+            Timber.w(it, "[HostnsLauncher]: env-file write failed")
+        }.getOrNull()
     }
 
     private fun drain(process: Process, tag: String) {
