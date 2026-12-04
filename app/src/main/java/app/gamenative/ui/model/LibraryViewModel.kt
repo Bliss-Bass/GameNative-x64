@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.gamenative.BuildConfig
+import app.gamenative.MainActivity
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
@@ -109,6 +110,10 @@ class LibraryViewModel @Inject constructor(
 
     // Keep the library scroll state. This will last longer as the VM will stay alive.
     var listState: LazyGridState by mutableStateOf(LazyGridState(0, 0))
+
+    private val onImportCustomGameFolder: (AndroidEvent.ImportCustomGameFolder) -> Unit = {
+        addCustomGameFolder(it.path)
+    }
 
     private val onInstallStatusChanged: (AndroidEvent.LibraryInstallStatusChanged) -> Unit = {
         onFilterApps(paginationCurrentPage)
@@ -379,6 +384,9 @@ class LibraryViewModel @Inject constructor(
         PluviaApp.events.on<AndroidEvent.RecommendationToggleChanged, Unit>(onRecommendationToggleChanged)
         PluviaApp.events.on<AndroidEvent.HiddenGamesSettingChanged, Unit>(onHiddenGamesSettingChanged)
         PluviaApp.events.on<AndroidEvent.LibraryTabsChanged, Unit>(onLibraryTabsChanged)
+        PluviaApp.events.on<AndroidEvent.ImportCustomGameFolder, Unit>(onImportCustomGameFolder)
+
+        MainActivity.consumePendingCustomGameFolder()?.let { addCustomGameFolder(it) }
 
         refreshRecommendationHero()
     }
@@ -443,6 +451,7 @@ class LibraryViewModel @Inject constructor(
         PluviaApp.events.off<AndroidEvent.RecommendationToggleChanged, Unit>(onRecommendationToggleChanged)
         PluviaApp.events.off<AndroidEvent.HiddenGamesSettingChanged, Unit>(onHiddenGamesSettingChanged)
         PluviaApp.events.off<AndroidEvent.LibraryTabsChanged, Unit>(onLibraryTabsChanged)
+        PluviaApp.events.off<AndroidEvent.ImportCustomGameFolder, Unit>(onImportCustomGameFolder)
         super.onCleared()
     }
 

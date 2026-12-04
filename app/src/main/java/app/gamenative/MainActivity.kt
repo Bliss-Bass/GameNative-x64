@@ -28,6 +28,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import app.gamenative.linux.LinuxFileAssociations
 import app.gamenative.linux.LinuxXServerView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,6 +137,21 @@ class MainActivity : ComponentActivity() {
         fun peekPendingLaunchRequest(): IntentLaunchManager.LaunchRequest? {
             synchronized(this) {
                 return pendingLaunchRequest
+            }
+        }
+
+        @Volatile
+        private var pendingCustomGameFolder: String? = null
+
+        fun setPendingCustomGameFolder(path: String) {
+            synchronized(this) { pendingCustomGameFolder = path }
+        }
+
+        fun consumePendingCustomGameFolder(): String? {
+            synchronized(this) {
+                val path = pendingCustomGameFolder
+                pendingCustomGameFolder = null
+                return path
             }
         }
 
@@ -415,6 +431,17 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (LinuxIntents.handle(this, intent)) return
+        if (intent.action == LinuxFileAssociations.ACTION_IMPORT_CUSTOM_GAME) {
+            val folder = intent.getStringExtra(LinuxFileAssociations.EXTRA_CUSTOM_GAME_FOLDER).orEmpty()
+            setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+            if (folder.isNotEmpty()) {
+                setPendingCustomGameFolder(folder)
+                lifecycleScope.launch {
+                    PluviaApp.events.emit(AndroidEvent.ImportCustomGameFolder(folder))
+                }
+            }
+            return
+        }
         Timber.d("[IntentLaunch]: handleLaunchIntent called with action=${intent.action}, isNewIntent=$isNewIntent")
         try {
             val launchRequest = IntentLaunchManager.parseLaunchIntent(intent)

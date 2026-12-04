@@ -172,6 +172,43 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- VIEW trampoline for .deb / .AppImage / .exe into Linux or custom-game handlers. -->
+        <activity
+            android:name=".ui.LinuxFileOpenActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/linux_file_open_deb_label"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.debian.binary-package" />
+                <data android:mimeType="application/x-debian-package" />
+                <data android:mimeType="application/x-iso9660-appimage" />
+                <data android:mimeType="application/vnd.appimage" />
+                <data android:mimeType="application/x-msdownload" />
+                <data android:mimeType="application/x-msdos-program" />
+                <data android:mimeType="application/x-ms-dos-executable" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.deb" />
+                <data android:scheme="file" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.deb" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.AppImage" />
+                <data android:scheme="file" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.AppImage" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.appimage" />
+                <data android:scheme="file" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.appimage" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.exe" />
+                <data android:scheme="file" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.exe" />
+            </intent-filter>
+        </activity>
+
         <!-- Nexus OAuth uses an external browser and returns only through this exact native redirect. -->
         <activity
             android:name=".ui.screen.auth.NexusOAuthCallbackActivity"

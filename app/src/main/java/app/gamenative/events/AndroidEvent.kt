@@ -24,6 +24,9 @@ interface AndroidEvent<T> : Event<T> {
     data object EndProcess : AndroidEvent<Unit>
     data class ExternalGameLaunch(val appId: String, val bootToContainer: Boolean = false) : AndroidEvent<Unit>
 
+    /** Import a folder as a custom Wine/game entry (from VIEW of an `.exe`). */
+    data class ImportCustomGameFolder(val path: String) : AndroidEvent<Unit>
+
     /**
      * A Linux screen has been asked for by intent.
      *
