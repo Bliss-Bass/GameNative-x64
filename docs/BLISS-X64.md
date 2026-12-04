@@ -114,6 +114,12 @@ wrapper alone cannot elevate. The daemon `unshare`s a mount namespace and chroot
 Ubuntu rootfs (overlay under `files/linux/hostns-overlay/`). It never bind-mounts the host's
 whole `/dev` (that wiped binder nodes in early spikes).
 
+**Identity:** sessions drop to a guest login (`gnx`) whose uid/gid match the Android app
+that owns the rootfs, so `$HOME=/root` stays writable for both GNX `configureSession` and
+the guest (Firefox no longer hits the “running as root” refusal). Real root remains for
+admin; that user has passwordless `sudo`. Set `HN_KEEP_ROOT=1` only for bootstrap helpers
+that must stay euid 0. PRoot is still fake-root only and cannot use this model.
+
 - Binaries/scripts: `vendor/ax86-lite/addons/linux-services/.../hostns/`
 - Socket: `/dev/socket/gamenative_hostns`
 - AIDL: `org.ax86.linuxservices.ILinuxRuntime` (optional; GNX prefers the client binary)
