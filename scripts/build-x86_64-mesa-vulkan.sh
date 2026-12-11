@@ -29,7 +29,7 @@ LIBDRM_VERSION="2.4.125"
 XSHMFENCE_VERSION="1.3.2"
 PCIACCESS_VERSION="0.18.1"
 # Must match the installed SPIRV-LLVM-Translator (LLVMSPIRVLib) major version.
-HOST_LLVM_VERSION="${HOST_LLVM_VERSION:-19}"
+HOST_LLVM_VERSION="${HOST_LLVM_VERSION:-22}"
 
 # Device-side location that ICD manifests must point at; must match
 # HostBionicLibs.hostVulkanLibDir().
