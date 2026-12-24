@@ -76,10 +76,11 @@ Box64 options, ColorOS and Samsung-specific hints.
 
 x86_64 keeps the in-app X11 server as the default game display. A later optional
 x86 gamescope path is ours, not a rebuild of upstream's ARM daemon: nested
-gamescope + Xwayland, our own Surface present, and hooks in our files. Users
-can turn that Steam Deck-like mode on in Settings or per container; X11 stays
-the default. Do not enable it until that present can import dma-bufs without a
-per-frame copy.
+gamescope + Xwayland, our own Surface present, and hooks in our files.
+`scripts/build-x86_64-gamescope.sh` stages the nested x86_64 binary locally.
+Users can turn that Steam Deck-like mode on in Settings or per container; X11
+stays the default. Do not enable it until that present can import dma-bufs
+without a per-frame copy.
 
 Upstream content services (best configs, compatibility stats, recommendations, component
 manifests) are consumed as-is. Best configs come from ARM devices, so review how they apply on

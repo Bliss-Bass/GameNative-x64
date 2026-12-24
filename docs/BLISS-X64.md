@@ -213,7 +213,12 @@ Keep upstream ARM gamescope gated: do not ship or rebuild `libgamenative_drm.so`
 or `libadrenotools_gamescope.so` for x86. A later optional x86 display server is
 our own sidestep, updated apart from upstream's ARM daemon:
 
-- Build bionic x86_64 gamescope + Xwayland in `scripts/build-x86_64-gamescope.sh`.
+- Build bionic x86_64 nested gamescope with `scripts/build-x86_64-gamescope.sh`.
+  The script stages a local binary under gitignored
+  `native/gamescope-x86_64/stage/bin/gamescope`. `--self-test` checks that the
+  staged ELF is x86-64 Android and does not link `libgamenative_drm.so`,
+  `libadrenotools_gamescope.so`, or `libandroid.so`. Xwayland runtime packaging
+  and the Surface present path are later slices.
 - Run gamescope nested. Android SurfaceFlinger already owns the panel, so this
   matches Valve's nested desktop path rather than SteamOS Gaming Mode DRM.
 - Present gamescope's output to the GameNative `Surface` from our host code.
