@@ -211,7 +211,33 @@ launch stays on X11 even if a container still says gamescope.
 
 Keep upstream ARM gamescope gated: do not ship or rebuild `libgamenative_drm.so`
 or `libadrenotools_gamescope.so` for x86. A later optional x86 display server is
-our own sidestep, updated apart from upstream's ARM daemon:
+our own sidestep, updated apart from upstream's ARM daemon.
+
+Locked plan for that optional mode:
+
+- The Deck-like UI is the **Linux Steam client** in the Ubuntu guest, not
+  Windows Steam Big Picture and not GameNative's library UI.
+- GameNative Steam installs stay in one library. Internal installs live under
+  `{dataDir}/Steam/steamapps/common`; external libraries stay on their volumes.
+  Bind those roots into the Linux guest. Do not copy game trees into the rootfs.
+- Linux Steam sees them as a Steam library: guest `libraryfolders.vdf` plus
+  `appmanifest_*.acf` for each installed app. Wine already writes stub ACFs in
+  the prefix; the host `steamapps` folder currently holds `common/` only.
+- Those installs are the Windows depots GameNative already downloaded
+  (`hl2.exe`, and so on). Library visibility is the bind. Play from that UI
+  still needs a runner: guest Proton/Wine, or a handoff back into GameNative's
+  existing Wine session. Native Linux depots would be a second download.
+- Default Wine game launches and the Linux desktop/apps stay on Android X with
+  the current DRI3 present path. Gamescope is the display server only for this
+  optional mode.
+- Nested x86 gamescope + Xwayland is the compositor. Present its output to the
+  GameNative `Surface`, preferring dma-buf import. A per-frame CPU copy is not
+  acceptable as the first enabled path.
+- Order: bind the library and get Linux Steam to list the installed games;
+  finish nested gamescope + Xwayland; present that session; then launch from
+  the Deck UI through the chosen runner.
+
+Already landed:
 
 - Build bionic x86_64 nested gamescope with `scripts/build-x86_64-gamescope.sh`.
   The script stages a local binary under gitignored
@@ -221,23 +247,17 @@ our own sidestep, updated apart from upstream's ARM daemon:
   is x86-64 Android and does not link `libgamenative_drm.so`,
   `libadrenotools_gamescope.so`, or `libandroid.so`. `HostGamescopePayload`
   extracts the archive to `filesDir/gamescope_x86_64` on x86; it does not start
-  a gamescope session. Xwayland runtime packaging still needs `libGL`, and the
-  Surface present path is a later slice.
-- Run gamescope nested. Android SurfaceFlinger already owns the panel, so this
-  matches Valve's nested desktop path rather than SteamOS Gaming Mode DRM.
-- Present gamescope's output to the GameNative `Surface` from our host code.
-  Prefer linux-dmabuf import; a per-frame CPU copy is not acceptable as the
-  first enabled path.
+  a gamescope session. Lineout can run that binary. Xwayland runtime packaging
+  still needs `libGL`, and the Surface present path is a later slice.
 - Leave `GameNativeDrm.kt` and the ARM JNI names alone. Gate the x86 path with
   `HostGamescope` so merge hooks stay one-liners. `XServerScreen` already asks
   `HostGamescope.forceX11Session()` instead of hard-coding the x86 X11 force.
 - First enabled slice needs present, input, and FPS/refresh. HDR, ReShade, KMS
   LSFG, and the neural scaler can stub.
-- Offer it as an optional mode, off by default, so users can try a more Steam
-  Deck-like session. Put the global default in Settings → Performance, next to
-  Frame presentation. Put a per-game override on the container Graphics tab.
-  The in-game Quick Menu is a launch-time display choice, so it stays out of
-  that sidebar.
+- Offer it as an optional mode, off by default. Put the global default in
+  Settings → Performance, next to Frame presentation. Put a per-game override
+  on the container Graphics tab. The in-game Quick Menu is a launch-time
+  display choice, so it stays out of that sidebar.
 
 Until that present path exists, x86 sessions stay on X11.
 

@@ -28,6 +28,11 @@ apps, camera and Bluetooth. Session polish is queued separately (double cursor, 
 arriving lighter than sent, panel noise, a wallpaper, and the app's own name and icon in
 Android's title bar).
 
+The optional Steam Deck-like mode is locked in `docs/BLISS-X64.md`: Linux Steam in
+this Ubuntu guest, with GameNative's existing Steam libraries bound in rather than
+copied. Default Linux desktop and app sessions stay on Android X. Gamescope is only
+the display server for that optional mode.
+
 ## Things that cost time, so they are worth remembering
 
 - **`Socket().apply { connect(InetSocketAddress(host, port), …) }` connects to port 0.**
