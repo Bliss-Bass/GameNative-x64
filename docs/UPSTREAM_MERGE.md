@@ -24,6 +24,14 @@ After resolving:
 
 - Rebuild `libvulkan_renderer.so` (`cmake --build app/.cxx-bliss-x64/x86_64 --target vulkan_renderer`)
   if `app/src/main/cpp/winlator/` changed; never pick either side's prebuilt binary.
+- Inventory packaged binaries against the last known-good modernX64 APK:
+  `./scripts/check-apk-binaries.sh`. That compares jniLibs `.so` files and native assets
+  (`.tzst`, `.dll`, `.exe`, LSFG) in the current tree, so it can run before a new APK exists.
+  After `assembleModernX64Release`, rerun with `--current` pointing at the new APK for a full
+  APK-to-APK compare. Missing baseline payloads fail the check unless they are listed in
+  `scripts/check-apk-binaries.allow-missing`. Default baseline is the last local
+  `app/build/outputs/apk/modernX64/release/app-modernX64-release.apk`; pass `--baseline` with
+  the signed GitHub release APK (`v1.2.0-x64.*` or later) when that file is the known-good.
 - Check `.github/workflows`: ours stay (see below), upstream's release workflows stay deleted.
 - Run the unit tests, then launch Boltgun, Selaco and Half-Life 2 on an Intel device with a mouse
   (in-game mouse look), check Automatic and Software copy presentation, run `scripts/linux-test`

@@ -1,0 +1,7 @@
+# Baseline payloads that this port no longer ships, one APK path per line.
+# Document the reason on the same line after #.
+# The checker fails on any other missing baseline binary.
+#
+# Last signed GitHub release v1.2.0-x64.31 still shipped the older ARM pulse tarball.
+# 1.3.0 renamed it; keep this entry when --baseline is that release APK.
+assets/pulseaudio-gamenative-20260612.tzst  # renamed to pulseaudio-gamenative-20260919.tzst
