@@ -155,6 +155,7 @@ import app.gamenative.utils.HostContainerPolicy
 import app.gamenative.utils.HostCpu
 import app.gamenative.utils.HostGraphicsEnv
 import app.gamenative.utils.HostDisplayEnv
+import app.gamenative.utils.HostGamescope
 import app.gamenative.utils.NativePresentTest
 import app.gamenative.utils.PointerCaptureCompat
 import app.gamenative.utils.BlissPortDebug
@@ -714,7 +715,7 @@ fun XServerScreen(
     val performanceHudTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     // Pre-install steps and opening the container run on X11; a game follows the container's choice.
     val sessionDisplay = rememberSaveable(container.id, bootToContainer) {
-        if (HostCpu.current().isX86_64 || bootToContainer || resolveDisplayX11(container) ||
+        if (HostGamescope.forceX11Session() || bootToContainer || resolveDisplayX11(container) ||
             PreInstallSteps.hasPendingSteps(
                 container,
                 appId,

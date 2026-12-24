@@ -204,7 +204,10 @@ X11 stays the default game display on x86_64. Direct DRI3 presents can import a
 guest dma-buf as an `AHardwareBuffer` and, with Native Rendering+, scan it out
 without the compositor shader. That path is the performance baseline.
 
-## Optional x86 gamescope (planned)
+## Optional x86 gamescope
+
+`HostGamescope` is the x86 gate. Until `PRESENT_PATH_READY` is true, every x86
+launch stays on X11 even if a container still says gamescope.
 
 Keep upstream ARM gamescope gated: do not ship or rebuild `libgamenative_drm.so`
 or `libadrenotools_gamescope.so` for x86. A later optional x86 display server is
@@ -217,7 +220,8 @@ our own sidestep, updated apart from upstream's ARM daemon:
   Prefer linux-dmabuf import; a per-frame CPU copy is not acceptable as the
   first enabled path.
 - Leave `GameNativeDrm.kt` and the ARM JNI names alone. Gate the x86 path with
-  `HostCpu` / a `HostGamescope` helper so merge hooks stay one-liners.
+  `HostGamescope` so merge hooks stay one-liners. `XServerScreen` already asks
+  `HostGamescope.forceX11Session()` instead of hard-coding the x86 X11 force.
 - First enabled slice needs present, input, and FPS/refresh. HDR, ReShade, KMS
   LSFG, and the neural scaler can stub.
 - Offer it as an optional mode, off by default, so users can try a more Steam
