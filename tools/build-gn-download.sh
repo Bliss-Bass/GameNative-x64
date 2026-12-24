@@ -4,7 +4,7 @@
 #
 # Prerequisites:
 #   - Rust toolchain with the Android targets:
-#       rustup target add aarch64-linux-android armv7-linux-androideabi
+#       rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 #   - Android NDK r27c (matches ndkVersion in app/build.gradle.kts); set
 #     ANDROID_NDK_HOME or let the script probe $HOME/Android/Sdk/ndk/27.3.13750724.
 set -euo pipefail
@@ -21,19 +21,31 @@ export CC_aarch64_linux_android=aarch64-linux-android26-clang
 export AR_aarch64_linux_android=llvm-ar
 export CC_armv7_linux_androideabi=armv7a-linux-androideabi26-clang
 export AR_armv7_linux_androideabi=llvm-ar
+export CC_x86_64_linux_android=x86_64-linux-android26-clang
+export AR_x86_64_linux_android=llvm-ar
 
 cd "$RUST_DIR"
+TARGET_ROOT="${CARGO_TARGET_DIR:-$RUST_DIR/target}"
 
 build_abi() {
     local target="$1" abi="$2"
     echo "==> cargo build --release --target $target"
     cargo build --release --target "$target"
     mkdir -p "$JNILIBS/$abi"
-    cp "target/$target/release/libgndownload.so" "$JNILIBS/$abi/libgndownload.so"
+    cp "$TARGET_ROOT/$target/release/libgndownload.so" "$JNILIBS/$abi/libgndownload.so"
     echo "    installed $JNILIBS/$abi/libgndownload.so"
 }
 
 build_abi aarch64-linux-android arm64-v8a
 build_abi armv7-linux-androideabi armeabi-v7a
 
-echo "Done. libgndownload.so is packaged from app/src/main/jniLibs (no Gradle native build)."
+# modernX64 packages jniLibs only from src/modernX64/jniLibs, so the x86_64
+# download engine must land there rather than in src/main/jniLibs.
+echo "==> cargo build --release --target x86_64-linux-android"
+cargo build --release --target x86_64-linux-android
+X64_JNILIBS="$(cd "$RUST_DIR/../../.." && pwd)/modernX64/jniLibs/x86_64"
+mkdir -p "$X64_JNILIBS"
+cp "$TARGET_ROOT/x86_64-linux-android/release/libgndownload.so" "$X64_JNILIBS/libgndownload.so"
+echo "    installed $X64_JNILIBS/libgndownload.so"
+
+echo "Done. ARM libgndownload.so is packaged from app/src/main/jniLibs; x86_64 from app/src/modernX64/jniLibs."
