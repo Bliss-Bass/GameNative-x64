@@ -90,6 +90,60 @@ val stubTrampolineDex by tasks.registering {
     }
 }
 
+// Local modernX64 assembles skip the CI x64-payload action, so the gitignored Vulkan tarball
+// is easy to omit. Without it the APK installs, Wine starts, and DXVK has no X11 surface.
+val checkModernX64HostPayloads by tasks.registering {
+    val hostLibsKt = rootProject.file("app/src/main/java/app/gamenative/utils/HostBionicLibs.kt")
+    val assetsDir = rootProject.file("app/src/modernX64/assets")
+    val jniDir = rootProject.file("app/src/modernX64/jniLibs/x86_64")
+    inputs.file(hostLibsKt)
+    inputs.dir(assetsDir)
+    inputs.dir(jniDir)
+
+    doLast {
+        fun assetConst(name: String): String {
+            val match = Regex("""const val $name = "([^"]+)"""").find(hostLibsKt.readText())
+            return match?.groupValues?.get(1)
+                ?: error("could not parse $name from HostBionicLibs.kt")
+        }
+
+        val requiredAssets = listOf(
+            assetConst("VULKAN_ASSET"),
+            assetConst("BIONIC_LIBS_ASSET"),
+            assetConst("PULSE_ASSET_X86_64"),
+        )
+        requiredAssets.forEach { name ->
+            val file = File(assetsDir, name)
+            check(file.isFile && file.length() > 0L) {
+                "modernX64 is missing assets/$name. CI packs the Vulkan payload with " +
+                    ".github/actions/x64-payload; locally pack it with that action or copy " +
+                    "$name into app/src/modernX64/assets/."
+            }
+        }
+
+        val vulkanAsset = File(assetsDir, assetConst("VULKAN_ASSET"))
+        val listing = ProcessBuilder("tar", "-I", "zstd", "-tf", vulkanAsset.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        val icdListing = listing.inputStream.bufferedReader().readText()
+        check(listing.waitFor() == 0) { "could not list ${vulkanAsset.name}: $icdListing" }
+        check(icdListing.contains("intel_icd")) { "${vulkanAsset.name} is missing the ANV intel_icd" }
+        check(icdListing.contains("radeon_icd")) { "${vulkanAsset.name} is missing the RADV radeon_icd" }
+
+        listOf(
+            "libgndownload.so",
+            "libvulkan_renderer.so",
+            "libwinlator.so",
+            "libexec-redirect.so",
+            "liblsfg-vk-layer.so",
+            "libproot-linux.so",
+            "libandroid-sysvshm.so",
+        ).forEach { name ->
+            check(File(jniDir, name).isFile) { "modernX64 is missing jniLibs/x86_64/$name" }
+        }
+    }
+}
+
 // Everything that reads the flavor's asset directories, which is the asset merge plus lint's
 // model tasks. Lint matters because it fails the build outright rather than warning: it reports
 // reading a directory another task produces without a declared dependency, and it runs on
@@ -98,7 +152,7 @@ tasks.matching {
     // Lint's task names vary in case ("lintVitalAnalyze...", "generate...LintVitalReportModel").
     it.name.contains("ModernX64") &&
         (it.name.endsWith("Assets") || it.name.contains("lint", ignoreCase = true))
-}.configureEach { dependsOn(stubTrampolineDex) }
+}.configureEach { dependsOn(stubTrampolineDex, checkModernX64HostPayloads) }
 
 android {
     namespace = "app.gamenative"
