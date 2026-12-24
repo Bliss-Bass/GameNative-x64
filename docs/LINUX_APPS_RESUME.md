@@ -38,11 +38,56 @@ can restore freeform. Steam needs user namespaces, so on Bass that session uses
 HOSTNS as root. Lineout got past that check. HOSTNS does not yet see the extra
 Steam library bind.
 
+Paused 2026-12-24 night: Steam UI still does not paint a usable client. Resume
+from here tomorrow. Installed APK is still `6d1d47f0` (1.2.2 / 167). No
+GameNative source edits landed for the white screen. Device guest was mutated.
+
+What Lineout showed:
+- Fullscreen stays white until a tap/click expose. Then the small Steam dialog
+  is visible top-left on the dark APP background. Loading-bar / "Checking for
+  available updates" / "Verifying installation" is SteamUpdateUI. The bar looks
+  frozen because MIT-SHM attach fails `BadAccess` and later frames never present.
+- `WindowManager.configureWindow` APP fill-lock stretches sizable top-levels,
+  including `WM_TRANSIENT_FOR` dialogs, to 2160x1440. `fitTopLevel` already
+  centers those transients; fill-lock undoes that.
+- X opcodes 24 `ConvertSelection`, 31 `GrabKeyboard`, and 32 `UngrabKeyboard`
+  are unimplemented and return `BadRequest`.
+- Launch that reaches steamui: `am start --user 0 -n app.gamenative/.MainActivity
+  -a app.gamenative.action.LINUX_DESKTOP --es linux_argv '/usr/games/steam
+  -no-child-update-ui' --es linux_label Steam`. Stub `entryId=steam` drops extra
+  argv. After unclean stop, bootstrap can sit ~1–3 min after "Verification
+  complete" before SteamRT reexec. Inner client then stalls ~15–90s after
+  `Xlib: RANDR missing`. Wait for the console, then `input tap 1080 720`.
+- `-no-child-update-ui` is required. Without it, leftover `child-update-ui`
+  holds `steam.pipe` and the reexec'd client says Steam is already running.
+- Inner Steam starts uid 0, then drops euid to the app uid `10194`. Pressure-
+  vessel leaves container `/run`, `/run/host`, and `/usr` `0700 root`. After the
+  drop, `dlmopen steamui.so` failed `libstdc++.so.6: Permission denied` because
+  the override symlink is `/run/host/lib/x86_64-linux-gnu/libstdc++.so.6.0.33`.
+- Live unlock: chmod container `/run` and `/run/host` 755 via
+  `/proc/<inner>/root`, and chmod the writable unpack dir
+  `steamrt64/pv-runtime/.../var/tmp-*/usr` because the container `/usr` bind is
+  read-only. Helper left on device: `/data/local/tmp/steam-runtime-unlock.sh`.
+  After that unlock, the same load failed `libstdc++.so.6: No such file or
+  directory` and Steam exited. Next job is to make steamui's ELF64 deps visible
+  on a searchable path (`$ORIGIN` / steamrt64, or a working runtime search),
+  without staging i386 copies or shadowing compiler runtime with unreadable
+  files. Earlier live copies into steamrt64 walked librt → gobject → pipewire →
+  ELFCLASS32 → libstdc++ Permission denied.
+- Also still open: OpenSSL "unable to load trusted SSL root certificates"
+  (`/etc/ssl/certs/ca-certificates.crt` exists, `/etc/ssl/cert.pem` does not),
+  `/tmp/dumps` perms, HOSTNS extra Steam library bind, login, then shortcut
+  listing. Do not enable gamescope Settings or `PRESENT_PATH_READY`.
+
 ## Things that cost time, so they are worth remembering
 
 - **`Socket().apply { connect(InetSocketAddress(host, port), …) }` connects to port 0.**
   Inside `apply` the receiver is the socket, so `port` means `Socket.getPort()`, which is
   zero until connected. Resolve the address outside the block.
+- **Steam UI white screen is two bugs.** Fill-lock plus failed SHM present leave a
+  fullscreen white until expose. steamui load then fails unless the dropped app
+  uid can search pressure-vessel `/run/host` and the runtime libs are actually
+  findable. Screenshot-only checks miss the dialog; tap the surface.
 - **PRoot's `--link2symlink` corrupts the rootfs.** It writes host-absolute targets into
   the `.l2s` symlinks it creates, which do not resolve inside the guest; dpkg's
   unpack-and-rename left `perl` dangling, which broke debconf and every postinst after it.
