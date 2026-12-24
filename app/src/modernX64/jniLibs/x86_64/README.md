@@ -8,7 +8,7 @@
 
 Produces: `libwinlator.so`, `libwinlator_11.so`, `libvulkan_renderer.so` (Mesa/system Vulkan, no adrenotools),
 `libextras.so`, `libvirglrenderer.so`, `libpatchelf.so`, `libxconnectorpatch.so`, `libandroid-sysvshm.so`,
-`libevshim.so` (host stub), `libexec-redirect.so`.
+`libevshim.so` (host stub), `libexec-redirect.so`, `libahbimage.so`.
 
 `libexec-redirect.so` is preloaded into Wine. Stock Android denies apps a direct exec of files in
 their data directory, so it starts those binaries through `/system/bin/linker64` instead. This is

@@ -11,6 +11,7 @@ Branch **`bliss-x64`** tracks GameNative changes for Bass:Lineout x86_64 tablets
 
 JNI prebuilts for `x86_64` are staged under `app/src/modernX64/jniLibs/x86_64/`.
 Build open-source libs with `./scripts/build-x86_64-jni.sh` (see README there).
+1.4 X sessions load `libahbimage.so` at start; that x86_64 prebuilt has to be in the APK.
 PulseAudio and x86_64 bionic libs (FreeType/fontconfig, **X11 client libs** for
 `winex11.drv`, and a `libvulkan.so.1` → `/system/lib64/libvulkan.so` symlink) use
 `./scripts/build-x86_64-pulse.sh` and `./scripts/build-x86_64-bionic-libs.sh`;
@@ -146,6 +147,11 @@ That has happened before. Check a real guest menu click after every merge slice.
 - Fix: `32b1ed1f` on `merge/upstream-1.3.0`. `InputDeviceManager.deliverPointerButton` delivers
   grabbed press/release through the grab listener/mask, matching motion.
 - Proven on Lineout Prodeus: deliver logged; PRESS TO START and User Name click worked.
+- 1.4 also needs `libahbimage.so` in `modernX64/jniLibs/x86_64/`. Without it the app crashes on
+  launch with `UnsatisfiedLinkError` before any guest click can happen.
+- 1.4 Lineout smoke after packaging that library: Prodeus reached the login dialog and a USB
+  mouse click focused User Name; Half-Life 2 reached the main menu and a guest click opened the
+  Keyboard options tab. Shift+Esc Quick Menu opened in both sessions.
 
 This is not a guarantee for every mouse game. Relative mouse goes to `WinHandler`. Android may
 fail to inject. Raw/relative readers are separate. Linux sessions already had uncaptured-button

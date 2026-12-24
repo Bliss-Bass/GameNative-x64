@@ -92,6 +92,15 @@ add_library(winlator_11 SHARED
 target_link_libraries(winlator_11 log android jnigraphics vulkan dl)
 target_link_options(winlator_11 PRIVATE -Wl,-z,max-page-size=16384)
 
+# 1.4 XServerScreen touches AHBImage at session start, which loads libahbimage.so.
+add_library(ahbimage SHARED
+    ${GN_CPP}/asurfacerenderer/ahbimage.c)
+target_compile_definitions(ahbimage PRIVATE
+    EGL_EGLEXT_PROTOTYPES
+    GL_GLEXT_PROTOTYPES)
+target_link_libraries(ahbimage log android EGL GLESv2)
+target_link_options(ahbimage PRIVATE -Wl,-z,max-page-size=16384)
+
 # Preloaded into guest processes as well as loaded by SysVSharedMemory, so it carries both the JNI
 # entry points and the shmget/shmat interposers that give MIT-SHM ids the X server recognises.
 add_library(android-sysvshm SHARED

@@ -138,6 +138,7 @@ val checkModernX64HostPayloads by tasks.registering {
             "liblsfg-vk-layer.so",
             "libproot-linux.so",
             "libandroid-sysvshm.so",
+            "libahbimage.so",
         ).forEach { name ->
             check(File(jniDir, name).isFile) { "modernX64 is missing jniLibs/x86_64/$name" }
         }

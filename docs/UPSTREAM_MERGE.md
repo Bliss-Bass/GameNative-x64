@@ -24,6 +24,8 @@ After resolving:
 
 - Rebuild `libvulkan_renderer.so` (`cmake --build app/.cxx-bliss-x64/x86_64 --target vulkan_renderer`)
   if `app/src/main/cpp/winlator/` changed; never pick either side's prebuilt binary.
+- Rebuild and stage `libahbimage.so` if `app/src/main/cpp/asurfacerenderer/ahbimage.c` changed.
+  1.4 `XServerScreen` loads that library when an X session starts.
 - Inventory packaged binaries against the last known-good modernX64 APK:
   `./scripts/check-apk-binaries.sh`. That compares jniLibs `.so` files and native assets
   (`.tzst`, `.dll`, `.exe`, LSFG) in the current tree, so it can run before a new APK exists.

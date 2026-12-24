@@ -225,6 +225,7 @@ lib/${FLAVOR_ABI}/libexec-redirect.so
 lib/${FLAVOR_ABI}/libproot-linux.so
 lib/${FLAVOR_ABI}/libandroid-sysvshm.so
 lib/${FLAVOR_ABI}/libandroid-shmem.so
+lib/${FLAVOR_ABI}/libahbimage.so
 assets/${vulkan}
 assets/${bionic}
 assets/${pulse}
@@ -295,6 +296,7 @@ write_apk(os.path.join(tmp, "base.apk"), {
     "lib/x86_64/libproot-linux.so": b"proot",
     "lib/x86_64/libandroid-sysvshm.so": b"shm",
     "lib/x86_64/libandroid-shmem.so": b"shmem",
+    "lib/x86_64/libahbimage.so": b"ahb",
     "lib/x86_64/libzstd-jni-1.5.7-5.so": b"maven",
     "assets/vulkan-x86_64-20261110.tzst": b"vk",
     "assets/bionic-libs-x86_64-20261110.tzst": b"bionic",
@@ -312,6 +314,7 @@ write_apk(os.path.join(tmp, "same.apk"), {
     "lib/x86_64/libproot-linux.so": b"proot",
     "lib/x86_64/libandroid-sysvshm.so": b"shm",
     "lib/x86_64/libandroid-shmem.so": b"shmem",
+    "lib/x86_64/libahbimage.so": b"ahb",
     "lib/x86_64/libzstd-jni-1.5.7-5.so": b"maven",
     "assets/vulkan-x86_64-20261110.tzst": b"vk",
     "assets/bionic-libs-x86_64-20261110.tzst": b"bionic",
@@ -328,6 +331,7 @@ write_apk(os.path.join(tmp, "changed.apk"), {
     "lib/x86_64/libproot-linux.so": b"proot",
     "lib/x86_64/libandroid-sysvshm.so": b"shm",
     "lib/x86_64/libandroid-shmem.so": b"shmem",
+    "lib/x86_64/libahbimage.so": b"ahb",
     "lib/x86_64/libzstd-jni-1.5.7-5.so": b"maven",
     "assets/vulkan-x86_64-20261110.tzst": b"vk",
     "assets/bionic-libs-x86_64-20261110.tzst": b"bionic",
@@ -355,6 +359,7 @@ open(os.path.join(jni, "libexec-redirect.so"), "wb").write(b"exec")
 open(os.path.join(jni, "libproot-linux.so"), "wb").write(b"proot")
 open(os.path.join(jni, "libandroid-sysvshm.so"), "wb").write(b"shm")
 open(os.path.join(jni, "libandroid-shmem.so"), "wb").write(b"shmem")
+open(os.path.join(jni, "libahbimage.so"), "wb").write(b"ahb")
 open(os.path.join(assets, "vulkan-x86_64-20261110.tzst"), "wb").write(b"vk")
 open(os.path.join(assets, "bionic-libs-x86_64-20261110.tzst"), "wb").write(b"bionic")
 open(os.path.join(assets, "pulseaudio-gamenative-x86_64-20260827.tzst"), "wb").write(b"pulse")
