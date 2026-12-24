@@ -408,10 +408,10 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         boolean isStylus = isEventTriggeredByStylus(event);
-        if (isStylus || event.isFromSource(InputDevice.SOURCE_MOUSE)) notifyPointerInput();
+        if (isStylus || app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) notifyPointerInput();
         if (touchscreenMouseDisabled
                 && !isStylus
-                && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                && !app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) {
             return true; // consume without generating mouse events
         }
         if (isStylus) {
@@ -419,7 +419,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         } else if (isTouchscreenMode) {
             return handleTouchscreenEvent(event);
         } else {
-            if (event.isFromSource(InputDevice.SOURCE_MOUSE)) syncMouseButtons(event);
+            if (app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) syncMouseButtons(event);
             return handleTouchpadEvent(event);
         }
     }
@@ -464,7 +464,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             return handleStylusHoverEvent(event);
         }
         if (!hasPointerCapture()
-                && event.isFromSource(InputDevice.SOURCE_MOUSE)
+                && app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)
                 && event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
             float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
             if (xServer.isRelativeMouseMovement()) {
@@ -573,7 +573,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         switch (actionMasked) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
-                if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return true;
+                if (app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) return true;
                 scrollAccumY = 0;
                 scrolling = false;
                 suppressNextLeftTap = false;
@@ -603,7 +603,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 }
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                if (app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) {
                     float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
                     if (xServer.isRelativeMouseMovement())
                         xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, (int)transformedPoint[0], (int)transformedPoint[1], 0);
@@ -2405,7 +2405,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
      * pointer on the click, then press or release.
      */
     public boolean handleUncapturedMouseButton(MotionEvent event) {
-        if (!event.isFromSource(InputDevice.SOURCE_MOUSE)) return false;
+        if (!app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) return false;
         int action = event.getActionMasked();
         if (action != MotionEvent.ACTION_BUTTON_PRESS && action != MotionEvent.ACTION_BUTTON_RELEASE) {
             return false;
@@ -2419,9 +2419,9 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     public boolean onExternalMouseEvent(MotionEvent event) {
         boolean handled = false;
-        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+        if (app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) {
             int actionButton = event.getActionButton();
-            switch (event.getAction()) {
+            switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_BUTTON_PRESS:
                     if (actionButton == MotionEvent.BUTTON_PRIMARY) {
                         if (xServer.isRelativeMouseMovement())
@@ -2504,12 +2504,16 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         // advertises MOUSE|TOUCHPAD together, where the finger-digitizer path would drop
         // every click -- handleTouchpadEvent returns early on ACTION_DOWN for mouse sources
         // while ACTION_MOVE still moves the cursor.
-        if (event.isFromSource(InputDevice.SOURCE_TOUCHPAD)
-                && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+        if (app.gamenative.utils.HostPointerInput.isTouchpadFingerEvent(event)) {
             return handleTouchpadEvent(event);
         }
-        if (event.getAction() == MotionEvent.ACTION_MOVE ||
-            event.getAction() == MotionEvent.ACTION_HOVER_MOVE) {
+        int action = event.getActionMasked();
+        if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_HOVER_MOVE) {
+            android.util.Log.d("MouseClickDbg", "captured action=" + action
+                    + " buttons=0x" + Integer.toHexString(event.getButtonState())
+                    + " actionButton=" + event.getActionButton());
+        }
+        if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE) {
             // API 36 captured mice report deltas on getX/getY (SOURCE_MOUSE_RELATIVE).
             // AXIS_RELATIVE_* is often zero under ABSOLUTE capture, which is what the
             // no-arg requestPointerCapture() now requests.
@@ -2518,8 +2522,27 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             moveCursorByRelativeDelta(dx, dy);
             return true;
         }
+        if (app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)) {
+            int previousButtons = lastMouseButtonState;
+            syncMouseButtons(event);
+            if (action == MotionEvent.ACTION_SCROLL) {
+                return onExternalMouseEvent(event);
+            }
+            if (lastMouseButtonState != previousButtons || capturedButtonAlreadyApplied(event, action)) {
+                return true;
+            }
+        }
         event.setSource(event.getSource() | InputDevice.SOURCE_MOUSE);
         return onExternalMouseEvent(event);
+    }
+
+    private boolean capturedButtonAlreadyApplied(MotionEvent event, int action) {
+        if (action != MotionEvent.ACTION_BUTTON_PRESS && action != MotionEvent.ACTION_BUTTON_RELEASE) {
+            return action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP;
+        }
+        int mask = event.getActionButton();
+        boolean down = (lastMouseButtonState & mask) != 0;
+        return action == MotionEvent.ACTION_BUTTON_PRESS ? down : !down;
     }
 
     @Override

@@ -1155,6 +1155,14 @@ fun XServerScreen(
         return device.isExternal || HostCpu.current().isX86_64
     }
 
+    fun applyHostPointerMode() {
+        PluviaApp.inputControlsView?.applyHostPointerRuntime(
+            container.isShooterMode,
+            container.isTouchscreenMode,
+        )
+        applyMouseCursorVisibility()
+    }
+
     fun showDefaultInputControls(): Boolean {
         val manager = PluviaApp.inputControlsManager ?: return false
         val profiles = manager.getProfiles(false)
@@ -1163,6 +1171,7 @@ fun XServerScreen(
         val targetProfile = (if (profileId != 0) manager.getProfile(profileId) else null)
             ?: manager.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
         showInputControls(targetProfile, xServerView!!.getxServer().winHandler, container)
+        applyHostPointerMode()
         return true
     }
 
@@ -1176,6 +1185,7 @@ fun XServerScreen(
     }
 
     fun onPointerInput() {
+        applyHostPointerMode()
         if (!controlsAutoShown || controlsChosenByUser || !areControlsVisible) return
         hideInputControls()
         areControlsVisible = false
@@ -1197,6 +1207,7 @@ fun XServerScreen(
         // Capture now rather than on the first motion, which otherwise moves the system
         // cursor (and clicks the desktop) before the game has the pointer.
         if (hasPhysicalMouse) tryCapturePointer()
+        applyHostPointerMode()
         val controllerManager = ControllerManager.getInstance()
         controllerManager.autoAssignConnectedDevices()
         hasPhysicalController = controllerManager.getDetectedDevices().isNotEmpty()
@@ -1262,6 +1273,7 @@ fun XServerScreen(
                     hideInputControls()
                     areControlsVisible = false
                 }
+                applyHostPointerMode()
             }
         }
         val isGamepad = ExternalController.isGameController(device)
@@ -1392,6 +1404,7 @@ fun XServerScreen(
                     PluviaApp.inputControlsView?.setGyroSettings(GyroSettings.fromContainer(container))
                     PluviaApp.inputControlsView?.setContainerShooterMode(isShooterModeActive)
                     PluviaApp.inputControlsView?.setShooterModeConfig(currentShooterConfig)
+                    applyHostPointerMode()
                     PluviaApp.radialMenuCoordinator?.setProfile(profile)
 
                     val winHandler = xServerView?.getxServer()?.winHandler
@@ -1548,6 +1561,7 @@ fun XServerScreen(
                 }
                 PluviaApp.inputControlsView?.setContainerShooterMode(newMode)
                 PluviaApp.inputControlsView?.setShooterModeConfig(currentShooterConfig)
+                applyHostPointerMode()
                 false
             }
 
@@ -2882,6 +2896,7 @@ fun XServerScreen(
                 // Set container-level shooter mode
                 setContainerShooterMode(container.isShooterMode)
                 setShooterModeConfig(currentShooterConfig)
+                applyHostPointerRuntime(container.isShooterMode, container.isTouchscreenMode)
             }
             PluviaApp.inputControlsView = icView
 
@@ -3012,6 +3027,7 @@ fun XServerScreen(
                             hideInputControls()
                             areControlsVisible = false
                         }
+                        icView.applyHostPointerRuntime(container.isShooterMode, container.isTouchscreenMode)
                     } else {
                         Timber.w("Profile has no elements - cannot auto-show controls")
                     }
@@ -3676,6 +3692,7 @@ private fun showInputControls(profile: ControlsProfile, winHandler: WinHandler, 
     PluviaApp.inputControlsView?.let { icView ->
         icView.setContainerShooterMode(container.isShooterMode)
         icView.setShooterModeConfigJson(container.getShooterConfig())
+        icView.applyHostPointerRuntime(container.isShooterMode, container.isTouchscreenMode)
         // Check if we need to load/reload elements with valid dimensions
         if (!profile.isElementsLoaded || icView.width == 0 || icView.height == 0) {
             if (icView.width == 0 || icView.height == 0) {

@@ -126,6 +126,7 @@ public class InputControlsView extends View {
     // Container-level shooter mode (auto-replaces STICK elements)
     private boolean containerShooterMode = false;
     private boolean containerShooterModeRuntime = false; // runtime toggle state
+    private Boolean shooterRuntimeUserChoice = null;
 
     private final GyroController gyroController;
     private volatile boolean gyroEnabled;
@@ -145,6 +146,7 @@ public class InputControlsView extends View {
     // Tracks whether SHOW_KEYBOARD is currently held, so the callback fires once per press (rising edge only)
     private boolean showKeyboardPressed;
     private RadialMenuListener radialMenuListener;
+    private ShooterRuntimeListener shooterRuntimeListener;
     private boolean radialMenuTouchActive;
     private int radialMenuTouchPointerId = MotionEvent.INVALID_POINTER_ID;
 
@@ -153,6 +155,10 @@ public class InputControlsView extends View {
         void onRadialMenuTouchMove(int pointerId, float x, float y);
         void onRadialMenuTouchEnd(int pointerId, boolean commit);
         void onRadialMenuButtonStateChanged(boolean isDown);
+    }
+
+    public interface ShooterRuntimeListener {
+        void onShooterRuntimeChanged(boolean sticksEnabled);
     }
 
     private static class PendingButtonLook {
@@ -670,6 +676,45 @@ public class InputControlsView extends View {
         }
         applyShooterMouseInputMode();
         invalidate();
+    }
+
+    public boolean isContainerShooterModeRuntime() {
+        return containerShooterModeRuntime;
+    }
+
+    public void setContainerShooterModeRuntime(boolean enabled) {
+        if (containerShooterModeRuntime != enabled) {
+            cancelTouchRouting();
+        }
+        this.containerShooterModeRuntime = enabled;
+        if (!enabled && !shooterModeActive) {
+            releaseAllShooterInputs();
+            commitGamepadState();
+        }
+        applyShooterMouseInputMode();
+        invalidate();
+    }
+
+    public void setShooterRuntimeListener(ShooterRuntimeListener listener) {
+        this.shooterRuntimeListener = listener;
+    }
+
+    public Boolean getShooterRuntimeUserChoice() {
+        return shooterRuntimeUserChoice;
+    }
+
+    public void setShooterRuntimeUserChoice(Boolean choice) {
+        this.shooterRuntimeUserChoice = choice;
+    }
+
+    public void applyHostPointerRuntime(boolean containerShooterModeEnabled, boolean touchscreenMode) {
+        boolean runtime = app.gamenative.utils.HostPointerInput.defaultShooterRuntime(
+                containerShooterModeEnabled,
+                app.gamenative.utils.HostPointerInput.hasHostPointerDevice(),
+                touchscreenMode,
+                shooterRuntimeUserChoice
+        );
+        setContainerShooterModeRuntime(runtime);
     }
 
     public void setShooterModeConfig(ShooterModeConfig config) {
@@ -1280,6 +1325,10 @@ public class InputControlsView extends View {
                     commitGamepadState();
                 }
                 applyShooterMouseInputMode();
+                shooterRuntimeUserChoice = containerShooterModeRuntime;
+                if (shooterRuntimeListener != null) {
+                    shooterRuntimeListener.onShooterRuntimeChanged(containerShooterModeRuntime);
+                }
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 invalidate();
                 return true;

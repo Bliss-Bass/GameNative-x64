@@ -818,6 +818,7 @@ class MainActivity : ComponentActivity() {
         if (ev != null) {
             val content = findViewById<ViewGroup>(android.R.id.content)
             if (content != null && dispatchGenericMotionToLinuxView(content, ev)) return true
+            if (dispatchGenericMotionToWinePointer(ev)) return true
         }
 
         val eventDispatched = PluviaApp.events.emit(AndroidEvent.MotionEvent(ev)) { event ->
@@ -825,6 +826,23 @@ class MainActivity : ComponentActivity() {
         } == true
 
         return if (!eventDispatched) super.dispatchGenericMotionEvent(ev) else true
+    }
+
+    /**
+     * Wine sessions capture the pointer for motion, but a click can still arrive
+     * as generic motion when capture is off. TouchpadView ignores that path, so
+     * the cursor moves and the button never reaches the guest.
+     */
+    private fun dispatchGenericMotionToWinePointer(event: MotionEvent): Boolean {
+        val touchpad = PluviaApp.touchpadView ?: return false
+        if (touchpad.hasPointerCapture()) return false
+        if (touchpad.handleUncapturedMouseButton(event)) return true
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
+            app.gamenative.utils.HostPointerInput.isMousePointerEvent(event)
+        ) {
+            return touchpad.onExternalMouseEvent(event)
+        }
+        return false
     }
 
     private fun dispatchGenericMotionToLinuxView(view: View, event: MotionEvent): Boolean {

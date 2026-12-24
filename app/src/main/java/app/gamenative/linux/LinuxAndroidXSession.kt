@@ -174,8 +174,7 @@ class LinuxAndroidXSession private constructor(
             sessionDpi = dpi
             // GTK4/GDK aborts without XInput2 ("XInput2 support not found"). Wine's glibc
             // path passes true to keep XI2 off (#1389); Linux guests need the Bionic policy
-            // (XI2 on). mouseDragCompatibility also registers XGE, which libXi requires to
-            // initialize XI2 event delivery.
+            // (XI2 on, and XGE so libXi can initialize XI2 event delivery).
             val server = XServer(
                 ScreenInfo(width, height, dpi),
                 /* useGlibcContainer = */ false,

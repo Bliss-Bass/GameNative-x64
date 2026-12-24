@@ -77,10 +77,7 @@ public class XServer {
         inputDeviceManager = new InputDeviceManager(this);
         grabManager = new GrabManager(this);
         runningFromGlibc = useGlibcContainer;
-        this.mouseDragCompatibilityEnabled = shouldAdvertiseGenericEvents(
-                useGlibcContainer,
-                mouseDragCompatibilityEnabled
-        );
+        this.mouseDragCompatibilityEnabled = !useGlibcContainer && mouseDragCompatibilityEnabled;
 
         DesktopHelper.attachTo(this);
         setupExtensions();
@@ -277,6 +274,10 @@ public class XServer {
     }
 
     public void injectPointerButtonPress(Pointer.Button buttonCode) {
+        android.util.Log.d("MouseClickDbg", "inject press " + buttonCode
+                + " at " + pointer.getX() + "," + pointer.getY()
+                + " relative=" + relativeMouseMovement
+                + " already=" + pointer.isButtonPressed(buttonCode));
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             pointer.setButton(buttonCode, true);
 
@@ -354,9 +355,10 @@ public class XServer {
         // server disclaims, so this has to be here for MIT-SHM to be usable at all.
         registerExtension(new XFixesExtension(),    nextEventId, nextErrorId);
         if (supportsXInput2(runningFromGlibc)) {
-            if (mouseDragCompatibilityEnabled) {
-                registerExtension(new GenericEventExtension(), nextEventId, nextErrorId);
-            }
+            // libXi refuses XI2 unless Generic Event Extension is advertised.
+            // Hover can still move through core events, but a client that selected
+            // XI_ButtonPress never sees a core click.
+            registerExtension(new GenericEventExtension(), nextEventId, nextErrorId);
             registerExtension(new XInput2Extension(),   nextEventId, nextErrorId);
         }
     }
@@ -365,8 +367,8 @@ public class XServer {
         return !useGlibcContainer;
     }
 
-    static boolean shouldAdvertiseGenericEvents(boolean useGlibcContainer, boolean mouseDragCompatibilityEnabled) {
-        return supportsXInput2(useGlibcContainer) && mouseDragCompatibilityEnabled;
+    static boolean shouldAdvertiseGenericEvents(boolean useGlibcContainer) {
+        return supportsXInput2(useGlibcContainer);
     }
 
     public <T extends Extension> T getExtension(int opcode) {

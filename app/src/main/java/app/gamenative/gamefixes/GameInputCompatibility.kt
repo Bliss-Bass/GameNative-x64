@@ -7,8 +7,9 @@ object GameInputCompatibility {
     )
 
     /**
-     * Enables narrowly scoped XGE support and sub-pixel mouse-drag accumulation
-     * for games whose Windows pointer state diverges from the visible X11 cursor.
+     * Enables per-game mouse-drag compatibility for titles whose Windows pointer
+     * state diverges from the visible X11 cursor. XGE is advertised for every
+     * Bionic XI2 session so libXi can initialize clicks and raw motion.
      */
     fun needsMouseDragCompatibility(appId: String, useGlibcContainer: Boolean): Boolean =
         !useGlibcContainer && appId in mouseDragCompatibilityGames
