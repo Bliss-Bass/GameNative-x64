@@ -7,6 +7,7 @@ import app.gamenative.PrefManager
 import app.gamenative.data.GameSource
 import com.winlator.container.Container
 import com.winlator.container.ContainerData
+import com.winlator.container.ContainerManager
 import com.winlator.core.DXVKHelper
 import org.json.JSONObject
 import timber.log.Timber
@@ -21,6 +22,8 @@ object IntentLaunchManager {
     private const val EXTRA_GAME_SOURCE = "game_source"
     private const val EXTRA_CONTAINER_CONFIG = "container_config"
     private const val EXTRA_BOOT_TO_CONTAINER = "boot_to_container"
+    private const val EXTRA_EXEC_ARGS = "exec_args"
+    private const val EXTRA_EXE = "exe"
     private const val ACTION_LAUNCH_GAME = "app.gamenative.LAUNCH_GAME"
     private const val ACTION_VIEW = "android.intent.action.VIEW"
     private const val URI_SCHEME = "gamenative"
@@ -32,9 +35,10 @@ object IntentLaunchManager {
         val containerConfig: ContainerData? = null,
         /** Bring up the container desktop and its X server without starting the game. */
         val bootToContainer: Boolean = false,
+        val execArgs: String? = null,
     )
 
-    fun parseLaunchIntent(intent: Intent): LaunchRequest? {
+    fun parseLaunchIntent(intent: Intent, context: Context): LaunchRequest? {
         Timber.d("[IntentLaunchManager]: Parsing intent: action=${intent.action}")
 
         if (intent.action != ACTION_LAUNCH_GAME && intent.action != ACTION_VIEW) {
@@ -44,6 +48,8 @@ object IntentLaunchManager {
         val gameId: Int
         val gameSource: String?
         val containerConfig: ContainerData?
+        val exe: String?
+        val execArgs: String?
 
         if (intent.action == ACTION_VIEW) {
             val data = intent.data
@@ -53,8 +59,14 @@ object IntentLaunchManager {
             }
             gameId = data.getQueryParameter("appid")?.toIntOrNull() ?: -1
             gameSource = data.getQueryParameter("gamesource")?.uppercase(java.util.Locale.ROOT)
+            exe = data.getQueryParameter("exe")
+            execArgs = data.getQueryParameter("exec_args")
             containerConfig = null
         } else {
+            exe = intent.getStringExtra(EXTRA_EXE)
+            Timber.d("[IntentLaunchManager]: Extracted exe: $exe from intent extras")
+            execArgs = intent.getStringExtra(EXTRA_EXEC_ARGS)?.replace("\\\"", "\"")
+            Timber.d("[IntentLaunchManager]: Extracted exec_args: $execArgs from intent extras")
             gameId = intent.getIntExtra(EXTRA_APP_ID, -1)
             Timber.d("[IntentLaunchManager]: Extracted app_id: $gameId from intent extras")
             gameSource = intent.getStringExtra(EXTRA_GAME_SOURCE)?.uppercase(java.util.Locale.ROOT)
@@ -67,6 +79,16 @@ object IntentLaunchManager {
                     Timber.e(e, "[IntentLaunchManager]: Failed to parse container configuration JSON")
                     null
                 }
+            }
+        }
+
+        if (!exe.isNullOrEmpty()) {
+            val container = ContainerManager(context).containers.find {
+                it.executablePath.equals(exe, ignoreCase = true)
+            }
+            if (container != null) {
+                Timber.d("[IntentLaunchManager]: Found container for exe: ${container.id}")
+                return LaunchRequest(container.id, containerConfig, execArgs = execArgs)
             }
         }
 
@@ -86,7 +108,7 @@ object IntentLaunchManager {
 
         val bootToContainer = intent.getBooleanExtra(EXTRA_BOOT_TO_CONTAINER, false)
 
-        return LaunchRequest(appId, containerConfig, bootToContainer)
+        return LaunchRequest(appId, containerConfig, bootToContainer, execArgs)
     }
 
     fun applyTemporaryConfigOverride(context: Context, appId: String, configOverride: ContainerData) {
@@ -130,7 +152,10 @@ object IntentLaunchManager {
 
             when {
                 override != null && baseConfig != null -> mergeConfigurations(baseConfig, override)
-                override != null -> override
+                override != null -> override.copy(
+                    wincomponents = RedistComponents.withoutExternalRedistOff(override.wincomponents)
+                        .ifBlank { Container.DEFAULT_WINCOMPONENTS },
+                )
                 else -> baseConfig
             }
         } catch (e: Exception) {
@@ -274,7 +299,7 @@ object IntentLaunchManager {
         return config
     }
 
-    private fun mergeConfigurations(base: ContainerData, override: ContainerData): ContainerData {
+    internal fun mergeConfigurations(base: ContainerData, override: ContainerData): ContainerData {
         // Quick return if no actual overrides
         if (override == base) return base
 
@@ -285,6 +310,8 @@ object IntentLaunchManager {
             } else {
                 base.screenSize
             },
+            // Not part of the intent override schema: always the container's own setting.
+            gamescopeOutputResolution = base.gamescopeOutputResolution,
             envVars = if (override.envVars != Container.DEFAULT_ENV_VARS) override.envVars else base.envVars,
             graphicsDriver = if (override.graphicsDriver != Container.DEFAULT_GRAPHICS_DRIVER) {
                 override.graphicsDriver
@@ -299,8 +326,9 @@ object IntentLaunchManager {
                 else -> DXVKHelper.DEFAULT_CONFIG
             },
             audioDriver = if (override.audioDriver != Container.DEFAULT_AUDIO_DRIVER) override.audioDriver else base.audioDriver,
+            // Given or not is decided on the intent's own string, before its redist "=0" entries go
             wincomponents = if (override.wincomponents != Container.DEFAULT_WINCOMPONENTS) {
-                override.wincomponents
+                RedistComponents.withoutExternalRedistOff(override.wincomponents).ifBlank { base.wincomponents }
             } else {
                 base.wincomponents
             },

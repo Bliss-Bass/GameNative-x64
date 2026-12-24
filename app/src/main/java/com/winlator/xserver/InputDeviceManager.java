@@ -254,6 +254,10 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         }
     }
 
+    /**
+     * Reports X11 state before release, although Pointer has already cleared the button.
+     * Owner-events use normal delivery only for the grab client; otherwise use its grab window.
+     */
     @Override
     public void onPointerButtonRelease(Pointer.Button button) {
         if (xServer.isRelativeMouseMovement()) {
@@ -262,18 +266,37 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         }
         else {
             updatePointWindow();
-            Window eventWindow = resolvePointerButtonWindow(Event.BUTTON_RELEASE);
+            // Pointer already cleared the button; X11 ButtonRelease state is pre-transition.
+            Bitmask keyButMask = getKeyButMask();
+            keyButMask.set(button.flag());
+
+            // Owner-events deliver to the window under the pointer when the grab client
+            // selected ButtonRelease there; otherwise the grab window. Wine ClipCursor
+            // still needs deliverPointerButton so a grab mask can receive the release
+            // even when the clip window never SelectInput'd ButtonRelease.
+            Window grabWindow = xServer.grabManager.getWindow();
+            Window window = grabWindow == null || xServer.grabManager.isOwnerEvents()
+                    ? pointWindow.getAncestorWithEventId(Event.BUTTON_RELEASE) : null;
+            if (window == null && (grabWindow == null || xServer.grabManager.isOwnerEvents())) {
+                window = pointWindow.getAncestorWithEventId(Event.BUTTON_PRESS);
+            }
+            XClient grabClient = xServer.grabManager.getClient();
+            if (grabWindow != null && window != null && grabClient != null
+                    && !grabClient.isInterestedIn(Event.BUTTON_RELEASE, window)
+                    && !grabClient.isInterestedIn(Event.BUTTON_PRESS, window)) {
+                window = null;
+            }
+
+            Window eventWindow = window != null ? window : grabWindow;
+            if (eventWindow == null) {
+                eventWindow = resolvePointerButtonWindow(Event.BUTTON_RELEASE);
+            }
 
             if (eventWindow != null && eventWindow.attributes.isEnabled()) {
-                Bitmask eventMask = createPointerEventMask();
                 short x = xServer.pointer.getX();
                 short y = xServer.pointer.getY();
                 short[] localPoint = eventWindow.rootPointToLocal(x, y);
                 Window child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
-                // Mirror ButtonPress: an active XGrabPointer (Wine ClipCursor) delivers
-                // by the grab mask, which is not the same as the grab window's SelectInput.
-                // Implicit grabs still fall back to the window listener so xterm keeps
-                // ButtonRelease even when the grab mask omitted it.
                 deliverPointerButton(
                         eventWindow,
                         Event.BUTTON_RELEASE,
@@ -286,7 +309,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
                                 y,
                                 localPoint[0],
                                 localPoint[1],
-                                eventMask));
+                                keyButMask));
             }
 
             if (xServer.pointer.getButtonMask().isEmpty() && xServer.grabManager.isReleaseWithButtons()) {

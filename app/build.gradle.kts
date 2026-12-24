@@ -207,6 +207,7 @@ android {
 
         buildConfigField("String", "POSTHOG_API_KEY", "\"${secret("POSTHOG_API_KEY")}\"")
         buildConfigField("String", "POSTHOG_HOST",  "\"${secret("POSTHOG_HOST")}\"")
+        buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("REVENUECAT_API_KEY").ifEmpty { "goog_iCoffJTvTFYjqalcgCdtXDErPQa" }}\"")
         buildConfigField("String", "STEAMGRIDDB_API_KEY", "\"${secret("STEAMGRIDDB_API_KEY")}\"")
         buildConfigField("String", "CLOUD_PROJECT_NUMBER", "\"${secret("CLOUD_PROJECT_NUMBER")}\"")
         val iconValue = "@mipmap/ic_launcher"
@@ -237,6 +238,7 @@ android {
             "ro",      // Română
             "pl",      // Polish
             "ru",      // Russian
+            "tr",      // Turkish
             "ko",      // Korean
             "ja",      // Japanese
             // TODO: Add more languages here using the ISO 639-1 locale code with regional qualifiers (e.g., "pt-rPT" for European Portuguese)
@@ -390,12 +392,19 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                it.maxHeapSize = "4g"
+                // two 3 GB test JVMs on the 4-core / 16 GB CI runner; the Gradle daemon may grow to 8 GB
+                // (gradle.properties) but has finished compiling by the time the tests run
+                it.maxParallelForks = 2
+                it.maxHeapSize = "3g"
                 it.testLogging { events("started", "failed") }
                 // Lets a test write an artefact out for inspection by tooling that a unit test
                 // cannot stand in for, such as aapt2 over a generated APK.
                 for (property in listOf("stubapk.out", "stubapk.signed.out")) {
                     it.systemProperty(property, System.getProperty(property) ?: "")
+                }
+                // downloads and installs every manifest.json entry; run with -PmanifestTests
+                if (!project.hasProperty("manifestTests")) {
+                    it.exclude("**/ManifestIdCorrelationTest*")
                 }
             }
         }
@@ -605,6 +614,7 @@ dependencies {
 
     // Chrome Custom Tabs for GOG OAuth
     implementation("androidx.browser:browser:1.8.0")
+    implementation("com.revenuecat.purchases:purchases:10.15.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
 
     // JavaSteam

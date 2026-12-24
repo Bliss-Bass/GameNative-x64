@@ -1,6 +1,7 @@
 package app.gamenative
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import androidx.compose.runtime.mutableStateOf
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -18,6 +19,7 @@ import app.gamenative.data.EulaInfo
 import app.gamenative.data.GameSource
 import app.gamenative.data.SteamApp
 import app.gamenative.data.filterForCountry
+import app.gamenative.display.GamescopeSettings
 import app.gamenative.powercontrol.autotuning.DeviceGate
 import app.gamenative.enums.AppTheme
 import app.gamenative.enums.LinuxDisplayBackend
@@ -232,6 +234,20 @@ object PrefManager {
             setPref(RENDERER_PRESENT_MODE, value)
         }
 
+    private val DISPLAY_SERVER = stringPreferencesKey("display_server")
+    var displayServer: String
+        get() = getPref(DISPLAY_SERVER, DefaultVersion.DISPLAY_SERVER)
+        set(value) {
+            setPref(DISPLAY_SERVER, value)
+        }
+
+    private val GAMESCOPE_OUTPUT_RESOLUTION = stringPreferencesKey("gamescopeOutputResolution")
+    var gamescopeOutputResolution: String
+        get() = getPref(GAMESCOPE_OUTPUT_RESOLUTION, GamescopeSettings.OUTPUT_RESOLUTION_DEFAULT)
+        set(value) {
+            setPref(GAMESCOPE_OUTPUT_RESOLUTION, value)
+        }
+
     private val DISPLAY_RENDERER_MODE = stringPreferencesKey("display_renderer_mode")
     var displayRendererMode: String
         get() {
@@ -403,7 +419,7 @@ object PrefManager {
     var quickMenuLastTab: Int
         get() = getPref(QUICK_MENU_LAST_TAB, 0)
         set(value) {
-            setPref(QUICK_MENU_LAST_TAB, value.coerceIn(0, 6))
+            setPref(QUICK_MENU_LAST_TAB, value.coerceIn(0, 8))
         }
 
     private val SHOW_FPS = booleanPreferencesKey("show_fps")
@@ -495,6 +511,13 @@ object PrefManager {
         get() = getPref(PERFORMANCE_HUD_SHOW_GPU_TEMPERATURE, true)
         set(value) {
             setPref(PERFORMANCE_HUD_SHOW_GPU_TEMPERATURE, value)
+        }
+
+    private val PERFORMANCE_HUD_SHOW_BOTTLENECK = booleanPreferencesKey("performance_hud_show_bottleneck")
+    var performanceHudShowBottleneck: Boolean
+        get() = getPref(PERFORMANCE_HUD_SHOW_BOTTLENECK, true)
+        set(value) {
+            setPref(PERFORMANCE_HUD_SHOW_BOTTLENECK, value)
         }
 
     private val PERFORMANCE_HUD_SHOW_FAN = booleanPreferencesKey("performance_hud_show_fan")
@@ -761,6 +784,13 @@ object PrefManager {
         get() = getPref(USE_DRI3, true)
         set(value) {
             setPref(USE_DRI3, value)
+        }
+
+    private val HDR_ENABLED = booleanPreferencesKey("hdrEnabled")
+    var hdrEnabled: Boolean
+        get() = getPref(HDR_ENABLED, false)
+        set(value) {
+            setPref(HDR_ENABLED, value)
         }
 
     private val VIDEO_MEMORY_SIZE = stringPreferencesKey("videoMemorySize")
@@ -1103,6 +1133,18 @@ object PrefManager {
             setPref(ALLOWED_ORIENTATION, Orientation.toInt(value))
         }
 
+    /**
+     * Last orientation chosen with the System menu's rotate button, stored as an
+     * [android.content.pm.ActivityInfo] screen orientation value so it can be
+     * re-applied when the launcher starts.
+     */
+    private val LAUNCHER_ORIENTATION = intPreferencesKey("launcher_orientation")
+    var launcherOrientation: Int
+        get() = getPref(LAUNCHER_ORIENTATION, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+        set(value) {
+            setPref(LAUNCHER_ORIENTATION, value)
+        }
+
     private val TIPPED = booleanPreferencesKey("tipped")
     var tipped: Boolean
         get() {
@@ -1186,13 +1228,6 @@ object PrefManager {
         get() = getPref(SUPPORT_LAST_SEEN, "")
         set(value) {
             setPref(SUPPORT_LAST_SEEN, value)
-        }
-
-    private val AI_HELP_PREFERRED_PATH = stringPreferencesKey("ai_help_preferred_path")
-    var aiHelpPreferredPath: String
-        get() = getPref(AI_HELP_PREFERRED_PATH, "")
-        set(value) {
-            setPref(AI_HELP_PREFERRED_PATH, value)
         }
 
     private val GAMENATIVE_ACCESS_TOKEN_ENC = byteArrayPreferencesKey("gamenative_access_token_enc")
@@ -1361,6 +1396,24 @@ object PrefManager {
         get() = getPref(CUSTOM_GAMES_COUNT, 0)
         set(value) {
             setPref(CUSTOM_GAMES_COUNT, value)
+        }
+
+    // cached parental control allowed app IDs for the last logged-in account.
+    // Stored as "<steamid64>|<comma-separated ids>" so a different account never inherits them.
+    private val PARENTAL_ALLOWED_APP_IDS = stringPreferencesKey("parental_allowed_app_ids")
+    var parentalAllowedAppIds: Set<Int>?
+        get() {
+            val raw = getPref(PARENTAL_ALLOWED_APP_IDS, "")
+            val sep = raw.indexOf('|')
+            if (sep < 0) return null
+            if (raw.substring(0, sep).toLongOrNull() != steamUserSteamId64) return null
+            return raw.substring(sep + 1).split(',').mapNotNull { it.toIntOrNull() }.toSet()
+        }
+        set(value) {
+            setPref(
+                PARENTAL_ALLOWED_APP_IDS,
+                if (value == null) "" else "$steamUserSteamId64|${value.joinToString(",")}",
+            )
         }
 
     private val STEAM_GAMES_COUNT = intPreferencesKey("steam_games_count")
