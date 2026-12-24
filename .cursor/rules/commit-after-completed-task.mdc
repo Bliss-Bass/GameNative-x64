@@ -1,0 +1,25 @@
+---
+description: Commit after every completed task; one commit per task; push only when asked
+alwaysApply: true
+---
+
+# Commit after every completed task
+
+Land a git commit when either:
+
+1. The requested change is complete and checked (relevant tests, host checks, or the smoke the task called for). Incomplete or failing work is not ready to commit.
+2. You are about to start a different feature, bug, or investigation, and the current tree has leftover work from the task you just finished.
+
+How:
+
+- Follow git safety: status / diff / log first; HEREDOC messages; no git config; no force-push; no `--amend` unless the usual amend rules are met; no secrets; no hook skip.
+- Commit only files for the finished task. Leave unrelated drafts, debug pulls, and other WIP unstaged.
+- Message: 1–2 sentences on why, matching this repo’s style (`Add` / `Fix` / `Update`).
+
+Do not:
+
+- Empty commits
+- Bundle unrelated leftover files
+- Push unless the user asked
+
+This overrides older guidance that says to commit only when the user explicitly asks. Do not wait for an extra "please commit."
