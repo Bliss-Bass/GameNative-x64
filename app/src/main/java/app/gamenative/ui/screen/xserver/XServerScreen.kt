@@ -156,6 +156,7 @@ import app.gamenative.utils.HostCpu
 import app.gamenative.utils.HostGraphicsEnv
 import app.gamenative.utils.HostDisplayEnv
 import app.gamenative.utils.HostGamescope
+import app.gamenative.utils.HostGamescopePayload
 import app.gamenative.utils.NativePresentTest
 import app.gamenative.utils.PointerCaptureCompat
 import app.gamenative.utils.BlissPortDebug
@@ -6312,6 +6313,7 @@ private fun refreshComponentsFiles(context: Context) {
         // surface, and must only do that when no Khronos loader got staged.
         HostBionicLibs.ensureVulkanStack(context)
         HostBionicLibs.ensureVulkanLoaderSymlink(context)
+        HostGamescopePayload.ensure(context)
     } else {
         // Always refresh redirect
         val imageFs = ImageFs.find(context)

@@ -4,11 +4,13 @@
 # This is the x86 sidestep: Valve gamescope with GameNative's Android compile
 # patches, built for x86_64, with the DRM backend left off. It does not build
 # or stage libgamenative_drm.so, libadrenotools_gamescope.so, or the ARM ICD.
-# Xwayland and the Surface present path are later slices. X11 stays the default
-# until HostGamescope.PRESENT_PATH_READY is true.
+# Xwayland runtime still needs libGL, which this nested prefix does not ship.
+# The Surface present path is a later slice. X11 stays the default until
+# HostGamescope.PRESENT_PATH_READY is true.
 #
 # Usage (from repo root):
 #   ./scripts/build-x86_64-gamescope.sh
+#   ./scripts/build-x86_64-gamescope.sh --pack
 #   ./scripts/build-x86_64-gamescope.sh --self-test
 #   JOBS=2 ./scripts/build-x86_64-gamescope.sh
 set -euo pipefail
@@ -18,6 +20,8 @@ BUILD_DIR="$ROOT/native/gamescope-x86_64"
 SRC_DIR="$BUILD_DIR/.src"
 PREFIX="$BUILD_DIR/prefix"
 STAGE="$BUILD_DIR/stage"
+PAYLOAD_NAME="gamescope-x86_64-20261224.tzst"
+PAYLOAD_ASSET="$ROOT/app/src/modernX64/assets/$PAYLOAD_NAME"
 HOST_TOOLS="$BUILD_DIR/host-tools"
 VENV="$BUILD_DIR/venv"
 GS_DIR="$SRC_DIR/gamescope"
@@ -134,8 +138,103 @@ self_test() {
         echo "self-test: no staged binary yet; script invariants only"
     fi
 
+    if [[ -f "$PAYLOAD_ASSET" ]]; then
+        local listing
+        listing="$(tar -I zstd -tf "$PAYLOAD_ASSET")"
+        echo "$listing" | grep -q 'bin/gamescope$' || { echo "self-test: payload missing bin/gamescope" >&2; failed=1; }
+        echo "$listing" | grep -q 'lib/libc++_shared.so$' || { echo "self-test: payload missing libc++_shared.so" >&2; failed=1; }
+        if echo "$listing" | grep -Eq 'libgamenative_drm|libadrenotools_gamescope|adrenotools_gamescope'; then
+            echo "self-test: payload contains an ARM drm/ICD name" >&2
+            failed=1
+        fi
+        echo "self-test: packed payload $PAYLOAD_ASSET"
+    fi
+
     [[ "$failed" -eq 0 ]] || { echo "self-test failed" >&2; exit 1; }
     echo "self-test passed"
+}
+
+copy_payload_lib() {
+    local src="$1"
+    local dest_dir="$2"
+    local dest="$dest_dir/$(basename "$src")"
+    local real
+    if [[ -L "$src" ]]; then
+        real="$(readlink -f "$src")"
+        [[ -f "$real" ]] || die "broken payload symlink: $src"
+        cp -L "$real" "$dest_dir/$(basename "$real")"
+        chmod 755 "$dest_dir/$(basename "$real")"
+        ln -sfn "$(basename "$real")" "$dest"
+        printf '%s\n' "$dest_dir/$(basename "$real")"
+    else
+        cp -L "$src" "$dest"
+        chmod 755 "$dest"
+        printf '%s\n' "$dest"
+    fi
+}
+
+pack_apk_payload() {
+    log "pack modernX64 gamescope payload"
+    [[ -x "$STAGE/bin/gamescope" ]] || die "staged gamescope missing; build first"
+    command -v zstd >/dev/null || die "zstd is required to pack the payload"
+    local pack="$BUILD_DIR/apk-payload"
+    rm -rf "$pack"
+    mkdir -p "$pack/bin" "$pack/lib" "$pack/share/X11"
+    local tool
+    for tool in gamescope gamescopereaper gamescopectl; do
+        [[ -x "$STAGE/bin/$tool" ]] || die "staged $tool missing"
+        cp -a "$STAGE/bin/$tool" "$pack/bin/"
+        chmod 755 "$pack/bin/$tool"
+    done
+    if [[ -x "$PREFIX/bin/xkbcomp" ]]; then
+        cp -a "$PREFIX/bin/xkbcomp" "$pack/bin/"
+        chmod 755 "$pack/bin/xkbcomp"
+    fi
+    # Termux's share/X11/xkb is a symlink into the Termux prefix. Ship the real tree.
+    if [[ -d "$PREFIX/share/xkeyboard-config-2" ]]; then
+        cp -a "$PREFIX/share/xkeyboard-config-2" "$pack/share/X11/xkb"
+    fi
+    local cxx="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so"
+    [[ -f "$cxx" ]] || die "NDK libc++_shared.so missing"
+    cp -L "$cxx" "$pack/lib/libc++_shared.so"
+    chmod 755 "$pack/lib/libc++_shared.so"
+
+    declare -A seen=()
+    local queue=("$STAGE/bin/gamescope" "$STAGE/bin/gamescopereaper" "$STAGE/bin/gamescopectl")
+    [[ -x "$pack/bin/xkbcomp" ]] && queue+=("$PREFIX/bin/xkbcomp")
+    local elf soname found packed
+    while ((${#queue[@]})); do
+        elf="${queue[0]}"
+        queue=("${queue[@]:1}")
+        while read -r soname; do
+            [[ -n "$soname" ]] || continue
+            case "$soname" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libvulkan.so) continue ;;
+                libgamenative_drm.so|libadrenotools_gamescope.so) die "refusing ARM library $soname" ;;
+            esac
+            [[ -n "${seen[$soname]:-}" ]] && continue
+            seen[$soname]=1
+            found=""
+            for found in "$pack/lib/$soname" "$STAGE/lib/$soname" "$PREFIX/lib/$soname"; do
+                [[ -e "$found" ]] && break
+                found=""
+            done
+            [[ -n "$found" ]] || die "payload library missing: $soname (needed by $(basename "$elf"))"
+            if [[ "$found" == "$pack/lib/$soname" ]]; then
+                packed="$found"
+                if [[ -L "$found" ]]; then
+                    packed="$pack/lib/$(basename "$(readlink -f "$found")")"
+                fi
+            else
+                packed="$(copy_payload_lib "$found" "$pack/lib")"
+            fi
+            queue+=("$packed")
+        done < <(readelf -d "$elf" | awk '/NEEDED/ { gsub(/[\[\]]/, "", $NF); print $NF }')
+    done
+
+    mkdir -p "$(dirname "$PAYLOAD_ASSET")"
+    tar -C "$pack" -I 'zstd -19' -cf "$PAYLOAD_ASSET" bin lib share
+    echo "packed $PAYLOAD_ASSET ($(du -h "$PAYLOAD_ASSET" | cut -f1))"
 }
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
@@ -143,6 +242,11 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     exit 0
 fi
 if [[ "${1:-}" == "--self-test" ]]; then
+    self_test
+    exit 0
+fi
+if [[ "${1:-}" == "--pack" ]]; then
+    pack_apk_payload
     self_test
     exit 0
 fi
@@ -613,5 +717,6 @@ fetch_gamescope
 apply_android_patches
 apply_x86_compile_fixes
 build_gamescope
+pack_apk_payload
 self_test
 echo "Staged nested x86_64 gamescope at $STAGE/bin/gamescope"

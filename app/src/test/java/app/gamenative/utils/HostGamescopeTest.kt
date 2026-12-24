@@ -1,5 +1,6 @@
 package app.gamenative.utils
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,5 +33,13 @@ class HostGamescopeTest {
     fun defaultPresentPathStaysClosed() {
         assertFalse(HostGamescope.PRESENT_PATH_READY)
         assertTrue(HostGamescope.forceX11Session(HostCpu.X86_64))
+    }
+
+    @Test
+    fun x86PayloadStaysApartFromArmGamescopeTree() {
+        assertTrue(HostGamescope.X86_PAYLOAD_ASSET.startsWith("gamescope-x86_64-"))
+        assertFalse(HostGamescope.X86_PAYLOAD_ASSET.startsWith("gamescope-gamenative-"))
+        assertEquals("gamescope_x86_64", HostGamescope.X86_PAYLOAD_DIR)
+        assertFalse(HostGamescope.X86_PAYLOAD_DIR == "gamescope")
     }
 }

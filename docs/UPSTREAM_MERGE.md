@@ -52,7 +52,7 @@ After resolving:
 | Support relay, Discord, AI support, paywall | Not used on x64 | Debug report Send opens a GitHub issue; membership pitches suppressed by `BLISS_PORT_DEBUG` |
 | Telemetry (PostHog, session and compatibility reports) | Off on x64 | `utils/Telemetry.kt`; `PluviaApp` skips PostHog setup, so upstream's direct `PostHog.capture` calls are no-ops |
 | Strings | `res/values/strings_x64.xml`; renames as flavor overrides (`app_name`, LSFG wording, every locale) | upstream's `strings.xml` files stay identical to upstream |
-| Host graphics | `HostBionicLibs`, `HostDisplayEnv`, `HostGraphicsEnv`, `HostGamescope`, `PresentationFallback`, `enums/PresentationPath` | `HostCpu.current().isX86_64`; x86 gamescope stays off until `HostGamescope.PRESENT_PATH_READY` |
+| Host graphics | `HostBionicLibs`, `HostDisplayEnv`, `HostGraphicsEnv`, `HostGamescope`, `HostGamescopePayload`, `PresentationFallback`, `enums/PresentationPath` | `HostCpu.current().isX86_64`; x86 gamescope stays off until `HostGamescope.PRESENT_PATH_READY` |
 | X server | `DRI3Extension` import listener (read by `PresentationFallback`); `PresentExtension` does not give windows an AHB on x86 | `HostCpu` check in `PresentExtension.selectInput` |
 | Input | `PointerCaptureCompat`, `PointerCaptureDispatchLayout`, `TouchpadView` capture and raw deltas, input switching in `XServerScreen` | x86-only parts check `HostCpu`; the rest is generic |
 | Linux apps, distros, services | `app/gamenative/linux/**`, Linux Services AIDL, stubs | Our own packages |
@@ -77,8 +77,10 @@ Box64 options, ColorOS and Samsung-specific hints.
 x86_64 keeps the in-app X11 server as the default game display. A later optional
 x86 gamescope path is ours, not a rebuild of upstream's ARM daemon: nested
 gamescope + Xwayland, our own Surface present, and hooks in our files.
-`scripts/build-x86_64-gamescope.sh` stages the nested x86_64 binary locally.
-Users can turn that Steam Deck-like mode on in Settings or per container; X11
+`scripts/build-x86_64-gamescope.sh` stages the nested x86_64 binary locally and
+packs `gamescope-x86_64-*.tzst` into modernX64 assets. `HostGamescopePayload`
+extracts that archive on x86 without starting a gamescope session. Users can
+turn that Steam Deck-like mode on in Settings or per container later; X11
 stays the default. Do not enable it until that present can import dma-bufs
 without a per-frame copy.
 

@@ -215,10 +215,14 @@ our own sidestep, updated apart from upstream's ARM daemon:
 
 - Build bionic x86_64 nested gamescope with `scripts/build-x86_64-gamescope.sh`.
   The script stages a local binary under gitignored
-  `native/gamescope-x86_64/stage/bin/gamescope`. `--self-test` checks that the
-  staged ELF is x86-64 Android and does not link `libgamenative_drm.so`,
-  `libadrenotools_gamescope.so`, or `libandroid.so`. Xwayland runtime packaging
-  and the Surface present path are later slices.
+  `native/gamescope-x86_64/stage/bin/gamescope` and packs
+  `app/src/modernX64/assets/gamescope-x86_64-20261224.tzst`. `--pack` rebuilds
+  that archive from an existing stage. `--self-test` checks that the staged ELF
+  is x86-64 Android and does not link `libgamenative_drm.so`,
+  `libadrenotools_gamescope.so`, or `libandroid.so`. `HostGamescopePayload`
+  extracts the archive to `filesDir/gamescope_x86_64` on x86; it does not start
+  a gamescope session. Xwayland runtime packaging still needs `libGL`, and the
+  Surface present path is a later slice.
 - Run gamescope nested. Android SurfaceFlinger already owns the panel, so this
   matches Valve's nested desktop path rather than SteamOS Gaming Mode DRM.
 - Present gamescope's output to the GameNative `Surface` from our host code.
