@@ -220,6 +220,11 @@ our own sidestep, updated apart from upstream's ARM daemon:
   `HostCpu` / a `HostGamescope` helper so merge hooks stay one-liners.
 - First enabled slice needs present, input, and FPS/refresh. HDR, ReShade, KMS
   LSFG, and the neural scaler can stub.
+- Offer it as an optional mode, off by default, so users can try a more Steam
+  Deck-like session. Put the global default in Settings → Performance, next to
+  Frame presentation. Put a per-game override on the container Graphics tab.
+  The in-game Quick Menu is a launch-time display choice, so it stays out of
+  that sidebar.
 
 Until that present path exists, x86 sessions stay on X11.
 
