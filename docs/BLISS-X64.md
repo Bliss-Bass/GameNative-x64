@@ -220,25 +220,38 @@ Locked plan for that optional mode:
 - GameNative Steam installs stay in one library. Internal installs live under
   `{dataDir}/Steam/steamapps/common`; external libraries stay on their volumes.
   Bind those roots into the Linux guest. Do not copy game trees into the rootfs.
-- Linux Steam sees them as a Steam library: guest `libraryfolders.vdf` plus
-  `appmanifest_*.acf` for each installed app. Wine already writes stub ACFs in
-  the prefix; the host `steamapps` folder currently holds `common/` only.
+- Linux Steam lists those installs as **non-Steam shortcuts**, the same way
+  Heroic Games Launcher adds Epic/GOG titles: `shortcuts.vdf` entries whose
+  `Exe` is a GameNative launch stub and whose `LaunchOptions` name the game.
+  Do not write `appmanifest_*.acf` / `libraryfolders.vdf` for them. Linux Steam
+  did not install these depots, and treating them as Steam-owned apps would
+  make the client try to validate or re-download.
 - Those installs are the Windows depots GameNative already downloaded
-  (`hl2.exe`, and so on). Library visibility is the bind. Play from that UI
-  still needs a runner: guest Proton/Wine, or a handoff back into GameNative's
-  existing Wine session. Native Linux depots would be a second download.
+  (`hl2.exe`, and so on). Library visibility is the bind plus the shortcut.
+  Play from that UI still needs a runner: guest Proton/Wine, or a handoff
+  back into GameNative's existing Wine session. Native Linux depots would be
+  a second download.
 - Default Wine game launches and the Linux desktop/apps stay on Android X with
   the current DRI3 present path. Gamescope is the display server only for this
   optional mode.
 - Nested x86 gamescope + Xwayland is the compositor. Present its output to the
   GameNative `Surface`, preferring dma-buf import. A per-frame CPU copy is not
   acceptable as the first enabled path.
-- Order: bind the library and get Linux Steam to list the installed games;
-  finish nested gamescope + Xwayland; present that session; then launch from
-  the Deck UI through the chosen runner.
+- Order: bind the library and publish GameNative titles as non-Steam
+  shortcuts; finish nested gamescope + Xwayland; present that session; then
+  launch from the Deck UI through the chosen runner.
 
 Already landed:
 
+- PRoot binds each GameNative Steam library into Ubuntu at
+  `/mnt/gamenative-steam` (and `-2`…). `LinuxSteamLibrary` writes Heroic-style
+  `shortcuts.vdf` entries for installed titles and a `/usr/local/bin/gamenative-launch`
+  stub. Shortcuts land in `root/.local/share/Steam/gamenative/shortcuts.vdf` and
+  merge into existing `userdata/<id>/config/shortcuts.vdf` files. Host
+  `steamapps` stays without GameNative-written ACFs or `libraryfolders.vdf`.
+  Lineout's Ubuntu guest can see the bound Half-Life 2 and Prodeus trees.
+  HOSTNS still needs the OS inner script to grow the same bind. Linux Steam
+  itself is not installed yet, so the client has not listed the shortcuts.
 - Build bionic x86_64 nested gamescope with `scripts/build-x86_64-gamescope.sh`.
   The script stages a local binary under gitignored
   `native/gamescope-x86_64/stage/bin/gamescope` and packs

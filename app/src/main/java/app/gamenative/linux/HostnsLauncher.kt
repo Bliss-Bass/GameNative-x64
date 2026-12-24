@@ -39,6 +39,7 @@ object HostnsLauncher {
         }
 
         val overlay = LinuxBackend.overlayDir(context, distroIdFor(rootfs, context))
+        LinuxSteamLibrary.prepare(context, rootfs)
         val sound = LinuxPulse.hostSocketDir(context).apply { mkdirs() }
         val envFile = writeEnvFile(overlay, extraEnv, displaySocketDir != null)
         val cmd = buildList {

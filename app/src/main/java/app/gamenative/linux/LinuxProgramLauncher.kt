@@ -100,6 +100,9 @@ object LinuxProgramLauncher {
         // refuses to open.
         LinuxStorage.binds(context, rootfs).forEach { argv += "--bind=$it" }
 
+        // GameNative installs stay on the host; Linux Steam lists them as shortcuts.
+        LinuxSteamLibrary.binds(context, rootfs).forEach { argv += "--bind=$it" }
+
         extraBinds.forEach { argv += "--bind=$it" }
 
         // env rather than exec'ing the program directly: PRoot passes the host environment

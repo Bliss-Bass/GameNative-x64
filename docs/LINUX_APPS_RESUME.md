@@ -30,8 +30,10 @@ Android's title bar).
 
 The optional Steam Deck-like mode is locked in `docs/BLISS-X64.md`: Linux Steam in
 this Ubuntu guest, with GameNative's existing Steam libraries bound in rather than
-copied. Default Linux desktop and app sessions stay on Android X. Gamescope is only
-the display server for that optional mode.
+copied, and those titles listed as non-Steam shortcuts. PRoot already binds the
+libraries and writes the shortcut file. Default Linux desktop and app sessions
+stay on Android X. Gamescope is only the display server for that optional mode.
+Linux Steam is still uninstalled, and HOSTNS does not yet see the extra bind.
 
 ## Things that cost time, so they are worth remembering
 
