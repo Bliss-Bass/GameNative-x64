@@ -258,8 +258,15 @@ object LinuxProgramLauncher {
         extraBinds: List<String> = emptyList(),
         rootfs: File = LinuxRootfs.rootfsDir(context),
     ): Process? {
-        if (LinuxBackend.current(context) == LinuxBackend.HOSTNS) {
-            Timber.i("[LinuxProgramLauncher]: start hostns %s", argv)
+        val steamUi = LinuxSteamSession.isUiSession(argv, null)
+        val hostnsAvailable = LinuxBackend.isHostnsAvailable()
+        val useHostns = LinuxBackend.current(context) == LinuxBackend.HOSTNS ||
+            (steamUi && LinuxSteamSession.needsHostRootNamespaces(hostnsAvailable))
+        if (useHostns) {
+            // Steam's runtime check needs real user namespaces. Keep root on HOSTNS
+            // so bwrap can create them; the unprivileged guest login cannot.
+            val keepRoot = steamUi
+            Timber.i("[LinuxProgramLauncher]: start hostns %s keepRoot=%s", argv, keepRoot)
             return HostnsLauncher.start(
                 context = context,
                 argv = argv,
@@ -269,6 +276,7 @@ object LinuxProgramLauncher {
                 rootfs = rootfs,
                 display = displayFromEnv(extraEnv),
                 displaySocketDir = displaySocketDir,
+                keepRoot = keepRoot,
             )
         }
         val guestArgv = argvForRootGuest(argv)

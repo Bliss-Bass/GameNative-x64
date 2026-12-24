@@ -87,9 +87,12 @@ trees. Linux Steam lists those titles as non-Steam shortcuts, the same way
 Heroic adds Epic/GOG games. PRoot already binds those libraries and writes the
 shortcut file. Play still needs guest Proton/Wine or a handoff to GameNative
 Wine, because the installs are Windows depots. Default Wine launches and Linux
-desktop sessions stay on Android X. Users can turn the Steam Deck-like mode on
-in Settings or per container later; X11 stays the default. Do not enable it
-until that present can import dma-bufs without a per-frame copy.
+desktop sessions stay on Android X. The Steam UI session defaults to fullscreen
+like a game; Android window controls can restore freeform. On Bass that session
+uses HOSTNS as root so Steam's user-namespace check can pass. Users can turn the
+Steam Deck-like mode on in Settings or per container later; X11 stays the
+default. Do not enable it until that present can import dma-bufs without a
+per-frame copy.
 
 Upstream content services (best configs, compatibility stats, recommendations, component
 manifests) are consumed as-is. Best configs come from ARM devices, so review how they apply on

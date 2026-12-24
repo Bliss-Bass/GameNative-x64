@@ -237,6 +237,8 @@ Locked plan for that optional mode:
 - Nested x86 gamescope + Xwayland is the compositor. Present its output to the
   GameNative `Surface`, preferring dma-buf import. A per-frame CPU copy is not
   acceptable as the first enabled path.
+- The Steam UI session defaults to fullscreen, the same way a Wine game leaves
+  freeform. Android's window controls can restore freeform if the user wants it.
 - Order: bind the library and publish GameNative titles as non-Steam
   shortcuts; finish nested gamescope + Xwayland; present that session; then
   launch from the Deck UI through the chosen runner.
@@ -250,8 +252,16 @@ Already landed:
   merge into existing `userdata/<id>/config/shortcuts.vdf` files. Host
   `steamapps` stays without GameNative-written ACFs or `libraryfolders.vdf`.
   Lineout's Ubuntu guest can see the bound Half-Life 2 and Prodeus trees.
-  HOSTNS still needs the OS inner script to grow the same bind. Linux Steam
-  itself is not installed yet, so the client has not listed the shortcuts.
+  HOSTNS still needs the OS inner script to grow the same bind. Lineout has the
+  Linux Steam client installed; listing still needs a logged-in Steam UI.
+- The Linux Steam UI session requests fullscreen windowing on launch. Other
+  Linux apps stay freeform. Android's caption controls can still make the Steam
+  window freeform.
+- Steam's pressure-vessel runtime needs user namespaces. PRoot fails that check
+  (`bwrap: Creating newroot failed`), and HOSTNS as the unprivileged `gnx` login
+  cannot create those namespaces. On Bass the Steam UI therefore starts through
+  HOSTNS as root. `STEAM_RUNTIME=0` skips the check but then misses the runtime's
+  32-bit libraries.
 - Build bionic x86_64 nested gamescope with `scripts/build-x86_64-gamescope.sh`.
   The script stages a local binary under gitignored
   `native/gamescope-x86_64/stage/bin/gamescope` and packs

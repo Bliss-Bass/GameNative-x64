@@ -1,18 +1,24 @@
 package app.gamenative.ui
 
 import android.app.Activity
+import android.app.Activity.FULLSCREEN_MODE_REQUEST_ENTER
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
+import android.os.OutcomeReceiver
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +32,7 @@ import app.gamenative.enums.AppTheme
 import app.gamenative.linux.LinuxAppIds
 import app.gamenative.linux.LinuxAppStubs
 import app.gamenative.linux.LinuxSessions
+import app.gamenative.linux.LinuxSteamSession
 import app.gamenative.linux.LinuxXServerView
 import app.gamenative.stubs.StubIcons
 import app.gamenative.stubs.Stubs
@@ -57,6 +64,12 @@ class LinuxSessionActivity : ComponentActivity() {
 
     /** Whether the side menu is open; see [dispatchKeyEvent]. */
     private val menuOpen = mutableStateOf(false)
+
+    /**
+     * Steam UI asks for fullscreen once. A later caption-bar freeform restore must
+     * stick, so this is not re-armed on every resume.
+     */
+    private var requestedSteamFullscreen = false
 
     override fun onCreate(state: Bundle?) {
         // Edge-to-edge: freeform captionBar / status / nav are applied in Compose via
@@ -168,6 +181,62 @@ class LinuxSessionActivity : ComponentActivity() {
             intent.getStringExtra(EXTRA_LABEL),
             intent.data?.lastPathSegment,
         )
+        maybeEnterSteamFullscreen()
+        applySteamImmersiveMode()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        applySteamImmersiveMode()
+    }
+
+    private fun steamUiSession(): Boolean =
+        LinuxSteamSession.isUiSession(
+            intent.getStringExtra(EXTRA_ARGV),
+            intent.data?.lastPathSegment,
+        )
+
+    /**
+     * Games leave freeform through [Activity.requestFullscreenMode]. The Steam UI
+     * session does the same. Android's caption controls can still restore freeform.
+     */
+    private fun maybeEnterSteamFullscreen() {
+        if (requestedSteamFullscreen || !steamUiSession()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        if (!isInMultiWindowMode) {
+            requestedSteamFullscreen = true
+            return
+        }
+        requestedSteamFullscreen = true
+        val outcome = object : OutcomeReceiver<Void?, Throwable> {
+            override fun onResult(result: Void?) {
+                Timber.i("[LinuxSessionActivity]: Steam UI fullscreen approved")
+            }
+
+            override fun onError(error: Throwable) {
+                Timber.w(error, "[LinuxSessionActivity]: Steam UI fullscreen refused")
+                requestedSteamFullscreen = false
+            }
+        }
+        runCatching { requestFullscreenMode(FULLSCREEN_MODE_REQUEST_ENTER, outcome) }
+            .onFailure {
+                requestedSteamFullscreen = false
+                Timber.w(it, "[LinuxSessionActivity]: Steam UI fullscreen request failed")
+            }
+    }
+
+    private fun applySteamImmersiveMode() {
+        if (!steamUiSession()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val controller = window.insetsController ?: return
+        window.setDecorFitsSystemWindows(false)
+        if (isInMultiWindowMode) {
+            controller.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+        } else {
+            controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            controller.systemBarsBehavior =
+                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     /**

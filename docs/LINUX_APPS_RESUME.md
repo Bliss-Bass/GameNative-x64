@@ -33,7 +33,10 @@ this Ubuntu guest, with GameNative's existing Steam libraries bound in rather th
 copied, and those titles listed as non-Steam shortcuts. PRoot already binds the
 libraries and writes the shortcut file. Default Linux desktop and app sessions
 stay on Android X. Gamescope is only the display server for that optional mode.
-Linux Steam is still uninstalled, and HOSTNS does not yet see the extra bind.
+The Steam UI session defaults to fullscreen like a game; Android window controls
+can restore freeform. Steam needs user namespaces, so on Bass that session uses
+HOSTNS as root. Lineout got past that check. HOSTNS does not yet see the extra
+Steam library bind.
 
 ## Things that cost time, so they are worth remembering
 
