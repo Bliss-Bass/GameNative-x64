@@ -200,6 +200,29 @@ when `DISPLAY=:0`. `HostDisplayEnv` points `DISPLAY` at the absolute in-app
 socket (`{imagefs}/tmp/.X11-unix/X0`), aligns `TMPDIR`/`XDG_RUNTIME_DIR` with
 that tree, and unsets `WINE_X11FORCEGLX` (no GLX on the Android X server).
 
+X11 stays the default game display on x86_64. Direct DRI3 presents can import a
+guest dma-buf as an `AHardwareBuffer` and, with Native Rendering+, scan it out
+without the compositor shader. That path is the performance baseline.
+
+## Optional x86 gamescope (planned)
+
+Keep upstream ARM gamescope gated: do not ship or rebuild `libgamenative_drm.so`
+or `libadrenotools_gamescope.so` for x86. A later optional x86 display server is
+our own sidestep, updated apart from upstream's ARM daemon:
+
+- Build bionic x86_64 gamescope + Xwayland in `scripts/build-x86_64-gamescope.sh`.
+- Run gamescope nested. Android SurfaceFlinger already owns the panel, so this
+  matches Valve's nested desktop path rather than SteamOS Gaming Mode DRM.
+- Present gamescope's output to the GameNative `Surface` from our host code.
+  Prefer linux-dmabuf import; a per-frame CPU copy is not acceptable as the
+  first enabled path.
+- Leave `GameNativeDrm.kt` and the ARM JNI names alone. Gate the x86 path with
+  `HostCpu` / a `HostGamescope` helper so merge hooks stay one-liners.
+- First enabled slice needs present, input, and FPS/refresh. HDR, ReShade, KMS
+  LSFG, and the neural scaler can stub.
+
+Until that present path exists, x86 sessions stay on X11.
+
 ## Game session memory (`GameSessionMemory`)
 
 While a container is running, `GameManager.setGameState(MODE_GAME_PLAYING)` is

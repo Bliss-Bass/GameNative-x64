@@ -70,8 +70,14 @@ These files carry both large upstream changes and our additions, so expect confl
 rather than re-weaving them into upstream's code.
 
 Upstream features that are ARM-only and should stay gated off on x86_64 rather than removed:
-gamescope (display server choice, payloads, shims), Turnip and Adreno driver defaults, FEX and
+the ARM gamescope stack (display server choice, payloads, `libgamenative_drm.so`,
+`libadrenotools_gamescope.so`, shims), Turnip and Adreno driver defaults, FEX and
 Box64 options, ColorOS and Samsung-specific hints.
+
+x86_64 keeps the in-app X11 server as the default game display. A later optional
+x86 gamescope path is ours, not a rebuild of upstream's ARM daemon: nested
+gamescope + Xwayland, our own Surface present, and hooks in our files. Do not
+enable it until that present can import dma-bufs without a per-frame copy.
 
 Upstream content services (best configs, compatibility stats, recommendations, component
 manifests) are consumed as-is. Best configs come from ARM devices, so review how they apply on
