@@ -27,7 +27,9 @@ import app.gamenative.service.DownloadService
 import app.gamenative.service.SteamService
 import app.gamenative.sync.FrontendSyncManager
 import app.gamenative.ui.screen.xserver.RadialMenuCoordinator
+import app.gamenative.utils.AppExitRecorder
 import app.gamenative.utils.ContainerMigrator
+import app.gamenative.utils.DebugReportUtils
 import app.gamenative.utils.DeviceInfo
 import app.gamenative.utils.HostCpu
 import app.gamenative.utils.IntentLaunchManager
@@ -44,6 +46,7 @@ import com.posthog.PersonProfiles
 
 // Add PostHog imports
 import com.posthog.android.PostHogAndroid
+import com.posthog.PostHogPropertiesSanitizer
 import com.posthog.android.PostHogAndroidConfig
 import com.winlator.container.Container
 import com.winlator.inputcontrols.InputControlsManager
@@ -57,6 +60,7 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 typealias NavChangedListener = NavController.OnDestinationChangedListener
@@ -111,6 +115,17 @@ class PluviaApp : SplitCompatApplication() {
         // libevshim maps its gamepad memory when it loads and otherwise falls back to user 0's
         // /data/data path, which secondary Android users cannot open.
         android.system.Os.setenv("EVSHIM_BASE_PATH", filesDir.absolutePath, true)
+
+        // Android's record of why the last process died, then any debug run it never finished.
+        DebugReportUtils.recovery = appScope.async {
+            try {
+                AppExitRecorder.record(applicationContext)
+                DebugReportUtils.recoverInterruptedRuns(applicationContext)
+            } catch (e: Throwable) {
+                Timber.w(e, "[PluviaApp]: exit record / run recovery failed")
+                emptyList()
+            }
+        }
 
         // Init our datastore preferences.
         PrefManager.init(this)
@@ -174,6 +189,21 @@ class PluviaApp : SplitCompatApplication() {
                 host = BuildConfig.POSTHOG_HOST,
             ).apply {
                 personProfiles = PersonProfiles.ALWAYS
+                propertiesSanitizer = PostHogPropertiesSanitizer { properties ->
+                    // SDK deep-link capture copies every query parameter (OAuth code, relay token,
+                    // nxm key) into its own property. Our own events only carry https urls, so a
+                    // non-http url marks a deep link: keep where it pointed, drop the parameters.
+                    val uri = (properties["url"] as? String)?.let(android.net.Uri::parse)
+                    val scheme = uri?.scheme
+                    if (uri == null || scheme == null || scheme == "http" || scheme == "https") {
+                        return@PostHogPropertiesSanitizer properties
+                    }
+                    val trimmed = buildString {
+                        append(scheme).append("://").append(uri.host.orEmpty())
+                        if (scheme != "content") append(uri.path.orEmpty())
+                    }
+                    properties.filterKeys { it.startsWith("$") }.toMutableMap().apply { put("url", trimmed) }
+                }
             }
             PostHogAndroid.setup(this, postHogConfig)
             com.posthog.PostHog.register("build_flavor", BuildConfig.FLAVOR)
@@ -195,6 +225,7 @@ class PluviaApp : SplitCompatApplication() {
 
         Thread {
             PowerManager.initialize(this)
+            DeviceInfo.registerPowerSuperProperties()
         }.start()
     }
 

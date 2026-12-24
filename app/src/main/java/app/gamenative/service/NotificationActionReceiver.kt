@@ -36,6 +36,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 Timber.d("NotificationActionReceiver: stopping all Linux sessions")
                 LinuxSessions.stopAll(context)
             }
+            NotificationHelper.ACTION_SUPPORT_STOP -> SupportReplyWatchService.stop(context)
         }
     }
 }

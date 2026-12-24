@@ -11,6 +11,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -std=c++17")
 set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} -s")
 
 add_subdirectory(${GN_CPP}/virglrenderer ${CMAKE_BINARY_DIR}/virglrenderer)
+add_subdirectory(${GN_CPP}/lsfg-vk-android/thirdparty/dxbc ${CMAKE_BINARY_DIR}/dxbc EXCLUDE_FROM_ALL)
 add_subdirectory(${GN_CPP}/patchelf ${CMAKE_BINARY_DIR}/patchelf)
 add_subdirectory(${GN_CPP}/xconnectorpatch ${CMAKE_BINARY_DIR}/xconnectorpatch)
 
@@ -48,13 +49,34 @@ add_library(vulkan_renderer SHARED
     ${GN_CPP}/winlator/vulkan_jni.cpp
     ${GN_CPP}/winlator/VulkanRendererContext.cpp
     ${GN_CPP}/winlator/VulkanRendererScanout.cpp
+    ${GN_CPP}/winlator/VulkanRendererLsfg.cpp
+    ${GN_CPP}/lsfg/vk_dispatch.c
+    ${GN_CPP}/lsfg/lsfg_dll.c
+    ${GN_CPP}/lsfg/lsfg_dxbc.cpp
+    ${GN_CPP}/lsfg/lsfg_probe.c
+    ${GN_CPP}/lsfg/lsfg_jni.c
+    ${GN_CPP}/lsfg/lsfg_common.cpp
+    ${GN_CPP}/lsfg/lsfg_shaders.cpp
+    ${GN_CPP}/lsfg/lsfg_mipmaps.cpp
+    ${GN_CPP}/lsfg/lsfg_generate.cpp
+    ${GN_CPP}/lsfg/lsfg_alpha.cpp
+    ${GN_CPP}/lsfg/lsfg_beta.cpp
+    ${GN_CPP}/lsfg/lsfg_gamma.cpp
+    ${GN_CPP}/lsfg/lsfg_delta.cpp
+    ${GN_CPP}/lsfg/lsfg_chain.cpp
+    ${GN_CPP}/lsfg/lsfg_pacer.cpp
+    ${GN_CPP}/lsfg/vkr_lsfg.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/window_vert.h
     ${CMAKE_CURRENT_BINARY_DIR}/window_frag.h)
 
-target_include_directories(vulkan_renderer PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-target_compile_options(vulkan_renderer PRIVATE -Wall -Wextra -fvisibility=hidden -std=c++17)
+target_include_directories(vulkan_renderer PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${GN_CPP}/winlator
+    ${GN_CPP}/lsfg)
+set_target_properties(vulkan_renderer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_compile_options(vulkan_renderer PRIVATE -Wall -Wextra -fvisibility=hidden)
 target_compile_definitions(vulkan_renderer PRIVATE BLISS_HOST_X86_64=1)
-target_link_libraries(vulkan_renderer log android vulkan dl atomic)
+target_link_libraries(vulkan_renderer log android vulkan dxbc dl atomic)
 target_link_options(vulkan_renderer PRIVATE -Wl,-z,max-page-size=16384)
 
 add_library(extras SHARED

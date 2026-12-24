@@ -6,51 +6,67 @@ import org.junit.Test
 
 class GameCompatibilityStatusTest {
     @Test
-    fun x86Host_ignoresPlayCountsFromOtherDevices() {
-        val response = response(totalPlayableCount = 12, gpuPlayableCount = 0, isNotWorking = true)
+    fun missingHardwareScope_isUnknown() {
+        val response = GameCompatibilityService.GameCompatibilityResponse(
+            gameName = "Half-Life 2",
+            state = "Works",
+            tier = "all",
+            tiers = mapOf(
+                "all" to GameCompatibilityService.CompatibilityTierMetrics(
+                    key = "",
+                    sessions = 12,
+                    playable = 10,
+                ),
+            ),
+        )
         assertEquals(
             GameCompatibilityStatus.UNKNOWN,
-            GameCompatibilityService.statusFor(response, HostCpu.X86_64),
+            GameCompatibilityService.statusFor(response),
         )
     }
 
     @Test
-    fun x86Host_marksCompatibleWhenThisGpuHasPlayableRuns() {
-        val response = response(totalPlayableCount = 4, gpuPlayableCount = 2, isNotWorking = true)
+    fun gpuScopeWithHardwareKey_mapsWorksToGpuCompatible() {
+        val response = GameCompatibilityService.GameCompatibilityResponse(
+            gameName = "Half-Life 2",
+            state = "Works",
+            tier = "gpu",
+            tiers = mapOf(
+                "gpu" to GameCompatibilityService.CompatibilityTierMetrics(
+                    key = "Intel UHD",
+                    sessions = 8,
+                    playable = 7,
+                    playableRate = 0.87,
+                    ratedDevices = 4,
+                    okDevices = 4,
+                ),
+            ),
+        )
         assertEquals(
             GameCompatibilityStatus.GPU_COMPATIBLE,
-            GameCompatibilityService.statusFor(response, HostCpu.X86_64),
+            GameCompatibilityService.statusFor(response),
         )
     }
 
     @Test
-    fun armHost_keepsCrossDeviceCompatibleAndNotWorking() {
-        assertEquals(
-            GameCompatibilityStatus.COMPATIBLE,
-            GameCompatibilityService.statusFor(
-                response(totalPlayableCount = 3, gpuPlayableCount = 0),
-                HostCpu.ARM64,
+    fun gpuScopeBroken_mapsToNotCompatible() {
+        val response = GameCompatibilityService.GameCompatibilityResponse(
+            gameName = "Half-Life 2",
+            state = "Broken",
+            tier = "gpu",
+            tiers = mapOf(
+                "gpu" to GameCompatibilityService.CompatibilityTierMetrics(
+                    key = "Intel UHD",
+                    sessions = 8,
+                    playable = 1,
+                    ratedDevices = 4,
+                    okDevices = 0,
+                ),
             ),
         )
         assertEquals(
             GameCompatibilityStatus.NOT_COMPATIBLE,
-            GameCompatibilityService.statusFor(
-                response(totalPlayableCount = 0, gpuPlayableCount = 0, isNotWorking = true),
-                HostCpu.ARM64,
-            ),
+            GameCompatibilityService.statusFor(response),
         )
     }
-
-    private fun response(
-        totalPlayableCount: Int,
-        gpuPlayableCount: Int,
-        isNotWorking: Boolean = false,
-    ) = GameCompatibilityService.GameCompatibilityResponse(
-        gameName = "Half-Life 2",
-        totalPlayableCount = totalPlayableCount,
-        gpuPlayableCount = gpuPlayableCount,
-        avgRating = 0f,
-        hasBeenTried = true,
-        isNotWorking = isNotWorking,
-    )
 }

@@ -12,6 +12,9 @@ import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import com.winlator.core.FileUtils
 import com.winlator.core.envvars.EnvVars
+import com.winlator.renderer.VulkanRenderer
+import com.winlator.renderer.lsfg.LosslessScaling
+import java.lang.ref.WeakReference
 import java.io.File
 import java.util.Locale
 import timber.log.Timber
@@ -51,6 +54,14 @@ object LsfgVkManager {
     private const val LIB_FILENAME = "liblsfg-vk-layer.so"
     private const val MANIFEST_FILENAME = "VkLayer_LS_frame_generation.json"
     private const val VERSION_FILENAME = ".lsfg_vk_runtime_version"
+    const val LAYER_LIB_FILENAME = LIB_FILENAME
+    const val LAYER_MANIFEST_FILENAME = MANIFEST_FILENAME
+
+    // Layer builds installed from support component cards live under files/lsfg_layers/<version>/ and are
+    // pinned to a container through the lsfgLayerVersion extra.
+    private const val LAYERS_DIR = "lsfg_layers"
+    const val EXTRA_LAYER_VERSION = "lsfgLayerVersion"
+    private val LAYER_VERSION_RE = Regex("^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
 
     // Relative path from implicit_layer.d back to lib/
     private const val MANIFEST_LIBRARY_PATH = "../../../lib/$LIB_FILENAME"
@@ -66,6 +77,10 @@ object LsfgVkManager {
     const val EXTRA_FLOW_SCALE = "lsfgFlowScale"
     const val EXTRA_PERFORMANCE_MODE = "lsfgPerformanceMode"
     const val EXTRA_PRESENT_MODE = "lsfgPresentMode"
+    const val EXTRA_BACKEND = "lsfgBackend"
+
+    const val BACKEND_LEGACY = "legacy"
+    const val BACKEND_NATIVE = "native"
 
     // FPS limiter extras (owned by XServerScreen)
     private const val EXTRA_FPS_LIMITER_ENABLED = "fpsLimiterEnabled"
@@ -107,6 +122,25 @@ object LsfgVkManager {
             parseBool(container.getExtra(EXTRA_ARMED, "false")) &&
             isDllAvailable()
 
+    fun layerDir(context: Context, version: String): File = File(File(context.filesDir, LAYERS_DIR), version)
+
+    fun installedLayerVersions(context: Context): List<String> =
+        File(context.filesDir, LAYERS_DIR).listFiles().orEmpty()
+            .filter { it.isDirectory && LAYER_VERSION_RE.matches(it.name) && File(it, LIB_FILENAME).isFile }
+            .map { it.name }
+
+    /** The layer build pinned to this container by a support card, or null for the bundled layer. */
+    private fun pinnedLayer(context: Context, container: Container): Pair<String, File>? {
+        val version = container.getExtra(EXTRA_LAYER_VERSION, "").trim()
+        if (!LAYER_VERSION_RE.matches(version)) return null
+        val dir = layerDir(context, version)
+        if (!File(dir, LIB_FILENAME).isFile) {
+            Timber.tag(TAG).w("Pinned LSFG layer %s is not installed; using the bundled layer", version)
+            return null
+        }
+        return version to dir
+    }
+
     /** Whether Lossless Scaling is installed (Lossless.dll exists in Steam dir). */
     @JvmStatic
     fun isDllAvailable(): Boolean = findSteamDll() != null
@@ -145,6 +179,18 @@ object LsfgVkManager {
     fun presentMode(container: Container): String =
         container.getExtra(EXTRA_PRESENT_MODE, "mailbox")
             .takeIf { it == "fifo" || it == "mailbox" } ?: "mailbox"
+
+    /**
+     * Frame-generation backend: the legacy lsfg-vk Vulkan layer inside the
+     * container, or the native pipeline in the host renderer.
+     */
+    fun backend(container: Container): String =
+        container.getExtra(EXTRA_BACKEND, BACKEND_NATIVE)
+            .takeIf { it == BACKEND_LEGACY } ?: BACKEND_NATIVE
+
+    @JvmStatic
+    fun isNativeBackend(container: Container): Boolean =
+        backend(container) == BACKEND_NATIVE
 
     /**
      * Base fps cap for the layer's limiter (0 = uncapped). The layer
@@ -213,8 +259,35 @@ object LsfgVkManager {
     @Volatile private var cachedMeasuredFps: Float? = null
     @Volatile private var lastStatsReadMs: Long = 0L
 
+    @Volatile private var lastPresentedFrames: Long = -1L
+    @Volatile private var lastPresentedAtMs: Long = 0L
+
+    private fun readNativeMeasuredFps(): Float? {
+        val renderer = rendererRef?.get() ?: return null
+        val now = System.currentTimeMillis()
+        val frames = try {
+            renderer.presentedFrameCount
+        } catch (t: Throwable) {
+            return null
+        }
+        val prevFrames = lastPresentedFrames
+        val prevAt = lastPresentedAtMs
+        if (prevFrames < 0 || frames < prevFrames) {
+            lastPresentedFrames = frames
+            lastPresentedAtMs = now
+            return null
+        }
+        val elapsed = now - prevAt
+        if (elapsed < 500L) return cachedMeasuredFps
+        lastPresentedFrames = frames
+        lastPresentedAtMs = now
+        cachedMeasuredFps = ((frames - prevFrames) * 1000.0 / elapsed).toFloat()
+        return cachedMeasuredFps
+    }
+
     /** Served from a cache refreshed off the main thread; callers poll ~1/s. */
     fun readMeasuredFps(container: Container): Float? {
+        if (isNativeBackend(container)) return readNativeMeasuredFps()
         val now = System.currentTimeMillis()
         if (now - lastStatsReadMs >= 500L) {
             lastStatsReadMs = now
@@ -237,6 +310,70 @@ object LsfgVkManager {
             }
         }
         return cachedMeasuredFps
+    }
+
+    // ---- Native backend ----------------------------------------------------
+
+    @Volatile private var nativeCachePath: String? = null
+    @Volatile private var rendererRef: WeakReference<VulkanRenderer>? = null
+    @Volatile private var appContext: Context? = null
+
+    /**
+     * Compile (or reuse) the SPIR-V shader cache the native pipeline needs,
+     * derived from the container's copy of Lossless.dll. Takes ~200 ms on a
+     * cold build, so callers should keep it off the launch-critical path.
+     */
+    @JvmStatic
+    @Synchronized
+    fun prepareNativeCache(context: Context, container: Container): String? {
+        val dll = containerDllPath(container)?.let { File(it) } ?: findSteamDll()
+        if (dll == null || !dll.isFile) return null
+        val driverName = LosslessScaling.getDriverName(container)
+        val cache = LosslessScaling.resolveOrBuildCache(context, dll, driverName)
+        nativeCachePath = cache?.absolutePath
+        return nativeCachePath
+    }
+
+    private fun displayRefreshRate(context: Context): Float = runCatching {
+        (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?.defaultDisplay?.refreshRate
+    }.getOrNull()?.takeIf { it > 1f } ?: 60f
+
+    /** Push the container's LSFG settings into the host renderer's native pipeline. */
+    @JvmStatic
+    fun applyNativeRuntime(renderer: VulkanRenderer, container: Container, context: Context) {
+        rendererRef = WeakReference(renderer)
+        appContext = context.applicationContext
+        val multiplier = multiplier(container)
+        val enabled = isArmed(container) && isNativeBackend(container) && multiplier >= 2
+
+        renderer.setFrameGenerationMode(
+            multiplier.coerceAtLeast(2),
+            0,
+            (flowScale(container) * 100f).toInt(),
+        )
+        renderer.setFrameGenerationRefreshRate(displayRefreshRate(context))
+
+        val cachePath = nativeCachePath
+        if (cachePath == null && enabled) {
+            val ctx = context.applicationContext
+            vsyncWriteExecutor.execute {
+                val built = prepareNativeCache(ctx, container)
+                if (built != null) renderer.setFrameGenerationShaders(built)
+                renderer.setFrameGenerationEnabled(built != null)
+            }
+            return
+        }
+
+        if (cachePath != null) renderer.setFrameGenerationShaders(cachePath)
+        renderer.setFrameGenerationEnabled(enabled)
+    }
+
+    /** Re-push settings to the renderer captured by [applyNativeRuntime], if any. */
+    fun refreshNativeRuntime(container: Container) {
+        val renderer = rendererRef?.get() ?: return
+        val context = appContext ?: return
+        applyNativeRuntime(renderer, container, context)
     }
 
     /**
@@ -264,8 +401,10 @@ object LsfgVkManager {
         val manifestFile = File(layerDir, MANIFEST_FILENAME)
         val versionFile = File(layerDir, VERSION_FILENAME)
 
+        val pinned = pinnedLayer(context, container)
+        val runtimeVersion = pinned?.let { "card-${it.first}" } ?: runtimeVersion()
         val installedVersion = versionFile.takeIf { it.exists() }?.readText()?.trim().orEmpty()
-        val needsInstall = installedVersion != runtimeVersion() ||
+        val needsInstall = installedVersion != runtimeVersion ||
             !libFile.isFile || !manifestFile.isFile
 
         var success = true
@@ -275,9 +414,9 @@ object LsfgVkManager {
                 localLibDir.mkdirs()
                 layerDir.mkdirs()
 
-                // Copy the layer .so from native library directory (jniLibs)
+                // Copy the layer .so from the pinned build, or from the native library directory (jniLibs)
                 val nativeLibDir = File(context.applicationInfo.nativeLibraryDir)
-                val sourceLib = File(nativeLibDir, LIB_FILENAME)
+                val sourceLib = pinned?.let { File(it.second, LIB_FILENAME) } ?: File(nativeLibDir, LIB_FILENAME)
                 if (!sourceLib.exists()) {
                     Timber.tag(TAG).e("Native library not found: %s", sourceLib.absolutePath)
                     return false
@@ -288,14 +427,14 @@ object LsfgVkManager {
                     }
                 }
                 // Write the manifest with patched library_path
-                val manifestText = context.assets.open(assetManifestPath())
-                    .bufferedReader().use { it.readText() }
+                val pinnedManifest = pinned?.let { File(it.second, MANIFEST_FILENAME) }?.takeIf { it.isFile }
+                val manifestText = (pinnedManifest?.readText() ?: context.assets.open(assetManifestPath()).bufferedReader().use { it.readText() })
                     .replace(
-                        "\"library_path\": \"$LIB_FILENAME\"",
+                        Regex("\"library_path\"\\s*:\\s*\"[^\"]*\""),
                         "\"library_path\": \"$MANIFEST_LIBRARY_PATH\""
                     )
                 FileUtils.writeString(manifestFile, manifestText)
-                FileUtils.writeString(versionFile, runtimeVersion())
+                FileUtils.writeString(versionFile, runtimeVersion)
 
                 // Set executable permissions
                 if (libFile.exists()) FileUtils.chmod(libFile, 0b111101101)
@@ -304,7 +443,7 @@ object LsfgVkManager {
 
                 val ok = libFile.isFile && manifestFile.isFile
                 if (ok) {
-                    Timber.tag(TAG).i("Installed LSFG runtime %s into %s", runtimeVersion(), rootDir)
+                    Timber.tag(TAG).i("Installed LSFG runtime %s into %s", runtimeVersion, rootDir)
                 } else {
                     Timber.tag(TAG).e("Runtime installation verification failed")
                     success = false
@@ -314,7 +453,7 @@ object LsfgVkManager {
                 success = false
             }
         } else {
-            Timber.tag(TAG).d("Runtime %s already installed in %s", runtimeVersion(), rootDir)
+            Timber.tag(TAG).d("Runtime %s already installed in %s", runtimeVersion, rootDir)
         }
 
         // Delete the Lossless Scaling container if it exists (no longer needed)
@@ -362,7 +501,7 @@ object LsfgVkManager {
             val dllPath = containerDllPath(container)
             val savedMultiplier = multiplier(container)
             val frameGenActive = parseBool(container.getExtra(EXTRA_ARMED, "false")) &&
-                dllPath != null && savedMultiplier >= 2
+                dllPath != null && savedMultiplier >= 2 && !isNativeBackend(container)
             val configFile = File(container.rootDir, CONFIG_RELATIVE_PATH)
             val configText = buildConfigToml(
                 dllPath = dllPath,
@@ -635,7 +774,7 @@ object LsfgVkManager {
         }
 
         return try {
-            val frameGenActive = enabled && dllPath != null
+            val frameGenActive = enabled && dllPath != null && !isNativeBackend(container)
             val configText = buildConfigToml(
                 dllPath = dllPath,
                 enabled = frameGenActive,

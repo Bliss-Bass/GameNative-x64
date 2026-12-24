@@ -24,6 +24,7 @@ sealed class PluviaScreen(val route: String) {
             if (argv == null) "linux-desktop" else "linux-desktop?argv=${Uri.encode(argv)}"
         const val ARG_ARGV = "argv"
     }
+    data object Support : PluviaScreen("support")
     data object Chat : PluviaScreen("chat/{id}") {
         fun route(id: Long) = "chat/$id"
         const val ARG_ID = "id"

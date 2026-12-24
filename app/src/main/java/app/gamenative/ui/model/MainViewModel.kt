@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import app.gamenative.BuildConfig
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
-import app.gamenative.R
 import app.gamenative.data.BootAdRepository
 import app.gamenative.data.GameProcessInfo
 import app.gamenative.data.GameSource
@@ -28,14 +27,16 @@ import app.gamenative.service.amazon.AmazonService
 import app.gamenative.service.epic.EpicCloudSavesManager
 import app.gamenative.service.epic.EpicService
 import app.gamenative.service.gog.GOGService
+import app.gamenative.utils.BootAdView
 import app.gamenative.utils.ConversionTracker
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.ui.data.MainState
 import app.gamenative.ui.enums.ConnectionState
 import app.gamenative.ui.screen.PluviaScreen
-import app.gamenative.ui.util.SnackbarManager
+import app.gamenative.ui.screen.support.SupportAppliedRun
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.DebugReportUtils
+import app.gamenative.utils.DebugRunParamsHolder
 import app.gamenative.utils.IntentLaunchManager
 import app.gamenative.utils.SteamUtils
 import app.gamenative.utils.Telemetry
@@ -44,12 +45,16 @@ import app.gamenative.utils.WineProcessSnapshotHelper
 import com.materialkolor.PaletteStyle
 import com.winlator.xserver.Window
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import `in`.dragonbra.javasteam.steam.handlers.steamapps.AppProcessInfo
+import java.io.File
 import java.nio.file.Paths
 import javax.inject.Inject
 import kotlin.io.path.name
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import app.gamenative.service.cloud.CloseSyncTracker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -65,6 +70,7 @@ import timber.log.Timber
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val savedStateHandle: SavedStateHandle,
     private val appTheme: IAppTheme,
     private val libraryPlayHistoryDao: LibraryPlayHistoryDao,
@@ -98,6 +104,7 @@ class MainViewModel @Inject constructor(
     private var gameSessionStartTime = 0L
     private var bootAdShownAtMs = 0L
     private var bootAdHiddenAtMs = 0L
+    private var bootAdDismissedAtMs = 0L
     private var bootAdDwellReported = false
     private var bootAwaitingGameWindow = false
     private var gameWindowSeen = false
@@ -137,7 +144,7 @@ class MainViewModel @Inject constructor(
         data object ShowDiscordSupportDialog : MainUiEvent()
         data class ShowGameFeedbackDialog(val appId: String) : MainUiEvent()
         data class ShowMembershipPitch(val appId: String, val trigger: String) : MainUiEvent()
-        data class ShowDebugReportDialog(val appId: String, val reportDir: String) : MainUiEvent()
+        data class ShowDebugReportDialog(val appId: String) : MainUiEvent()
         data class ShowAiDebugOffer(val appId: String, val trigger: String) : MainUiEvent()
         data object ServiceReady : MainUiEvent()
     }
@@ -147,6 +154,10 @@ class MainViewModel @Inject constructor(
 
     private val _uiEvent = Channel<MainUiEvent>()
     val uiEvent = _uiEvent.receiveAsFlow()
+
+    private val pendingDebugReports = mutableMapOf<String, Deferred<File?>>()
+
+    fun pendingDebugReport(appId: String): Deferred<File?>? = pendingDebugReports[appId]
 
     private val _offline = MutableStateFlow(false)
     val isOffline: StateFlow<Boolean> get() = _offline
@@ -305,6 +316,7 @@ class MainViewModel @Inject constructor(
             PluviaScreen.Home.route -> PluviaScreen.Home
             PluviaScreen.XServer.route -> PluviaScreen.XServer
             PluviaScreen.Settings.route -> PluviaScreen.Settings
+            PluviaScreen.Support.route -> PluviaScreen.Support
             PluviaScreen.Chat.route -> PluviaScreen.Chat
             else -> null
         }
@@ -323,6 +335,16 @@ class MainViewModel @Inject constructor(
                 currentScreen = restoredScreen,
                 connectionState = initialConnectionState,
             )
+        }
+
+        // A debug run the previous process never finished: offer its recovered report once.
+        viewModelScope.launch {
+            DebugReportUtils.recovery?.let { recovered ->
+                recovered.await()
+                if (DebugReportUtils.recovery === recovered) DebugReportUtils.recovery = null
+            }
+            withContext(Dispatchers.IO) { DebugReportUtils.takePendingOffer(appContext) }
+                ?.let { _uiEvent.send(MainUiEvent.ShowDebugReportDialog(it)) }
         }
 
         // Register event handlers
@@ -407,13 +429,14 @@ class MainViewModel @Inject constructor(
             val heldAllowed = held != null &&
                 (if (held.sponsored) PrefManager.bootScreenAdsEnabled else PrefManager.bootScreenRecommendationsEnabled)
             val reuse = heldAllowed && System.currentTimeMillis() - bootAdHiddenAtMs < BOOT_AD_REUSE_WINDOW_MS
-            val ad = if (reuse) {
+            val dismissed = System.currentTimeMillis() - bootAdDismissedAtMs < BOOT_AD_REUSE_WINDOW_MS
+            val ad = if (reuse || dismissed) {
                 held
             } else {
                 BootAdRepository.pickBootCard()?.also {
                     bootAdShownAtMs = System.currentTimeMillis()
-                    // House recommendation cards carry no cap and report no ad dwell.
-                    bootAdDwellReported = !it.sponsored
+                    bootAdDwellReported = false
+                    BootAdView.begin(it)
                     if (it.sponsored) BootAdRepository.recordShown(it.campaignId) else BootAdRepository.noteShown(it.campaignId)
                 }
             }
@@ -433,10 +456,12 @@ class MainViewModel @Inject constructor(
             _state.value.bootAd?.let { ad ->
                 if (!bootAdDwellReported) {
                     bootAdDwellReported = true
-                    ConversionTracker.bootAdShown(
-                        campaignId = ad.campaignId,
-                        dwellSeconds = (System.currentTimeMillis() - bootAdShownAtMs) / 1000L,
-                    )
+                    val dwellSeconds = (System.currentTimeMillis() - bootAdShownAtMs) / 1000L
+                    if (ad.sponsored) {
+                        ConversionTracker.bootAdShown(campaignId = ad.campaignId, dwellSeconds = dwellSeconds)
+                    } else {
+                        ConversionTracker.bootRecShown(campaignId = ad.campaignId, dwellSeconds = dwellSeconds)
+                    }
                 }
             }
             // bootAd stays in state so the exit fade keeps rendering it; the next show replaces it.
@@ -519,6 +544,7 @@ class MainViewModel @Inject constructor(
             currentScreen.startsWith(PluviaScreen.Home.route) -> PluviaScreen.Home
             currentScreen == PluviaScreen.XServer.route -> PluviaScreen.XServer
             currentScreen == PluviaScreen.Settings.route -> PluviaScreen.Settings
+            currentScreen == PluviaScreen.Support.route -> PluviaScreen.Support
             currentScreen.startsWith("chat") -> PluviaScreen.Chat
             else -> PluviaScreen.LoginUser
         }
@@ -572,6 +598,8 @@ class MainViewModel @Inject constructor(
     }
 
     fun setLaunchedAppId(value: String) {
+        // A dismissed card stays gone for the rest of that boot only.
+        bootAdDismissedAtMs = 0L
         _state.update { it.copy(launchedAppId = value) }
     }
 
@@ -598,6 +626,12 @@ class MainViewModel @Inject constructor(
         PrefManager.hasAttemptedGameLaunch = true
         // Show booting splash before launching the app
         viewModelScope.launch {
+            _state.value.takeIf { !it.debugRun && !it.bootToContainer && !it.testGraphics && !it.diagnostics }?.let {
+                withContext(Dispatchers.IO) { SupportAppliedRun.pending(context, appId) }?.let { pending ->
+                    DebugRunParamsHolder.set(appId, pending.run)
+                    setDebugRun(true)
+                }
+            }
             viewModelScope.launch(Dispatchers.IO) {
                 libraryPlayHistoryDao.upsert(
                     LibraryPlayHistory(
@@ -676,6 +710,10 @@ class MainViewModel @Inject constructor(
             delay(100)
 
             val container = apiJob.await()
+            if (container.isLaunchHeadlessSteam && !bootAwaitingGameWindow) {
+                bootAwaitingGameWindow = true
+                startBootGameExitWatch(context, appId)
+            }
 
             if (app.gamenative.BuildConfig.XR_BUILD &&
                 container.isLaunchImmersiveMode() &&
@@ -693,6 +731,15 @@ class MainViewModel @Inject constructor(
     }
 
     fun exitSteamApp(context: Context, appId: String, onComplete: (() -> Unit)? = null) {
+        // the close-time sync uploads straight out of the install dir, so the store's delete joins this.
+        // reserved HERE, before the launch, so an uninstall started right after exit can't miss it.
+        val closeSyncKey = runCatching {
+            CloseSyncTracker.keyOf(
+                ContainerUtils.extractGameSourceFromContainerId(appId),
+                ContainerUtils.extractGameIdFromContainerId(appId),
+            )
+        }.getOrDefault(appId)
+        val closeSync = CloseSyncTracker.reserve(closeSyncKey)
         viewModelScope.launch {
             try {
                 Timber.tag("Exit").i("Exiting, getting feedback for appId: $appId")
@@ -708,7 +755,18 @@ class MainViewModel @Inject constructor(
                 Timber.tag("Exit").i("Got game id: $gameId")
                 ActiveGameRegistry.clearIfMatches(gameId)
                 SteamService.notifyRunningProcesses()
+
+                val debugRun = _state.value.debugRun
+                if (debugRun) {
+                    setDebugRun(false)
+                    pendingDebugReports[appId] = viewModelScope.async {
+                        DebugReportUtils.createPendingReport(context, appId)
+                    }
+                    _uiEvent.send(MainUiEvent.ShowDebugReportDialog(appId))
+                }
+
                 handleExitCloudSync(context, appId, gameId)
+                closeSync.complete()
 
                 // Prompt user to save temporary container configuration if one was applied
                 if (hadTemporaryOverride) {
@@ -726,14 +784,7 @@ class MainViewModel @Inject constructor(
                 val sessionLongEnough = sessionLengthMs >= MIN_WARM_PITCH_SESSION_MS
                 gameSessionStartTime = 0L
 
-                if (_state.value.debugRun) {
-                    setDebugRun(false)
-                    val reportDir = DebugReportUtils.createPendingReport(context, appId)
-                    if (reportDir != null) {
-                        _uiEvent.send(MainUiEvent.ShowDebugReportDialog(appId, reportDir.absolutePath))
-                    } else {
-                        SnackbarManager.show(context.getString(R.string.debug_report_no_log))
-                    }
+                if (debugRun) {
                     return@launch
                 }
 
@@ -784,6 +835,10 @@ class MainViewModel @Inject constructor(
             } finally {
                 onComplete?.invoke()
             }
+        }.invokeOnCompletion {
+            // backstop: a launch cancelled before it runs, or one that throws before the sync, must not
+            // leave the delete waiting forever.
+            closeSync.complete()
         }
     }
 
@@ -818,8 +873,13 @@ class MainViewModel @Inject constructor(
         val gameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
         // isOffline is derived from Steam's login state (see PluviaMain's startDestination / onClickPlay)
         // and is meaningless for GOG/Epic, which check their own auth internally — only gate Steam on it.
-        if (ContainerUtils.isLocalSavesOnly(context, appId) || (gameSource == GameSource.STEAM && isOffline.value)) {
+        val isLocalSavesOnly = ContainerUtils.isLocalSavesOnly(context, appId)
+        if (isLocalSavesOnly || (gameSource == GameSource.STEAM && isOffline.value)) {
             Timber.tag("Exit").i("Local saves only or offline mode enabled for $appId — skipping cloud sync on exit")
+            if (!isLocalSavesOnly && gameSource == GameSource.STEAM) {
+                pushEaCloudSaves(context, appId, gameId)
+                pushRockstarCloudSaves(context, appId, gameId)
+            }
             return
         }
 
@@ -884,6 +944,36 @@ class MainViewModel @Inject constructor(
             } catch (t: Throwable) {
                 Timber.tag("Steam").e(t, "[Cloud Saves] Exception during close app sync for $gameId")
             }
+            pushEaCloudSaves(context, appId, gameId)
+            pushRockstarCloudSaves(context, appId, gameId)
+        }
+    }
+
+    private suspend fun pushEaCloudSaves(context: Context, appId: String, gameId: Int) {
+        try {
+            withContext(Dispatchers.IO) {
+                val container = ContainerUtils.getContainer(context, appId)
+                app.gamenative.service.ea.EaCloudSavesManager.syncAfterExit(context, container, gameId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.tag("EA").w("Cloud save push failed for $gameId: ${t.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun pushRockstarCloudSaves(context: Context, appId: String, gameId: Int) {
+        try {
+            withContext(Dispatchers.IO) {
+                val gameDir = File(SteamService.getAppDirPath(gameId))
+                if (!app.gamenative.service.rockstar.RockstarLaunchSupport.isRockstarTitle(gameDir)) return@withContext
+                val container = ContainerUtils.getContainer(context, appId)
+                app.gamenative.service.rockstar.RockstarCloudSavesManager.syncAfterExit(context, container, gameDir)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.tag("RockstarCloud").w("Cloud save push failed for $gameId: ${t.javaClass.simpleName}")
         }
     }
 
@@ -1001,6 +1091,59 @@ class MainViewModel @Inject constructor(
 
             // You could also show an error dialog here if needed
             Timber.tag("MainViewModel").e("Game launch error: $error")
+        }
+    }
+
+    /** The card's close control: drop the boot card for this boot, optionally turning the channel off. */
+    fun dismissBootAd(optOut: Boolean) {
+        val ad = _state.value.bootAd ?: return
+        val now = System.currentTimeMillis()
+        val dwellMs = now - bootAdShownAtMs
+        Timber.tag("BootAdTrace").i("dismiss: ad=%s optOut=%s dwellMs=%d", ad.campaignId, optOut, dwellMs)
+        ConversionTracker.track(
+            "boot_ad_dismissed",
+            mapOf(
+                "campaign_id" to ad.campaignId,
+                "sponsored" to ad.sponsored,
+                "template" to ad.template,
+                "opt_out" to optOut,
+                "dwell_ms" to dwellMs,
+            ),
+        )
+        if (optOut) {
+            if (ad.sponsored) PrefManager.bootScreenAdsEnabled = false else PrefManager.bootScreenRecommendationsEnabled = false
+            ConversionTracker.track(
+                "boot_ad_opted_out",
+                mapOf(
+                    "campaign_id" to ad.campaignId,
+                    "sponsored" to ad.sponsored,
+                    "\$set" to mapOf((if (ad.sponsored) "boot_ads_enabled" else "boot_recs_enabled") to false),
+                ),
+            )
+        }
+        if (!bootAdDwellReported) {
+            bootAdDwellReported = true
+            val dwellSeconds = dwellMs / 1000L
+            if (ad.sponsored) {
+                ConversionTracker.bootAdShown(campaignId = ad.campaignId, dwellSeconds = dwellSeconds)
+            } else {
+                ConversionTracker.bootRecShown(campaignId = ad.campaignId, dwellSeconds = dwellSeconds)
+            }
+        }
+        bootAdDismissedAtMs = now
+        _state.update { it.copy(bootAd = null) }
+    }
+
+    /** The splash's back button: hide the splash and close the guest the way a blocked session does. */
+    fun abortBoot() {
+        viewModelScope.launch {
+            Timber.tag("MainViewModel").i("Boot aborted from the splash")
+            bootAwaitingGameWindow = false
+            bootingSplashTimeoutJob?.cancel()
+            bootingSplashTimeoutJob = null
+            setShowBootingSplash(false)
+            PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+            PluviaApp.events.emit(SteamEvent.ForceCloseApp)
         }
     }
 

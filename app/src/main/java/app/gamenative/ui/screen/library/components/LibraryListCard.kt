@@ -46,11 +46,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gamenative.R
 import app.gamenative.data.GameCompatibilityStatus
+import app.gamenative.data.CommunityCompatibilitySummary
 import app.gamenative.data.GameSource
 import app.gamenative.data.LibraryItem
 import app.gamenative.service.SteamService
 import app.gamenative.ui.component.CompatibilityBadge
-import app.gamenative.ui.component.SourceConfirmationBadges
+import app.gamenative.ui.component.CommunityCompatibilityBadge
 import app.gamenative.ui.component.GameStatsRow
 import app.gamenative.ui.component.focusRing
 import app.gamenative.ui.data.GameCardStats
@@ -72,6 +73,7 @@ internal fun ListViewCard(
     onFocusChanged: (Boolean) -> Unit,
     isRefreshing: Boolean,
     compatibilityStatus: GameCompatibilityStatus?,
+    communityCompatibility: CommunityCompatibilitySummary?,
     gameStats: GameCardStats?,
     context: Context,
 ) {
@@ -246,23 +248,26 @@ internal fun ListViewCard(
                 )
             }
 
-            val badgeStatus = if (appInfo.isRecommended) {
-                GameCompatibilityStatus.RECOMMENDED
+            if (!appInfo.isRecommended && communityCompatibility != null) {
+                CommunityCompatibilityBadge(
+                    verdict = communityCompatibility.verdict,
+                    verdictLoaded = communityCompatibility.verdictLoaded,
+                    loadFailed = communityCompatibility.loadFailed,
+                    checking = communityCompatibility.isChecking,
+                    showLabel = true,
+                )
             } else {
-                compatibilityStatus
-            }
-            if (appInfo.isRecommended) {
+                val badgeStatus = if (appInfo.isRecommended) {
+                    GameCompatibilityStatus.RECOMMENDED
+                } else {
+                    compatibilityStatus
+                }
                 badgeStatus?.let { status ->
                     CompatibilityBadge(
                         status = status,
                         showLabel = true,
                     )
                 }
-            } else {
-                SourceConfirmationBadges(
-                    gameNative = compatibilityStatus,
-                    steamAppId = if (appInfo.gameSource == app.gamenative.data.GameSource.STEAM) appInfo.gameId else 0,
-                )
             }
         }
     }

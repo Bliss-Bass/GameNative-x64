@@ -103,7 +103,7 @@ class GogRecommendationsViewModel @Inject constructor(
             if (cached != null) responses[name] = cached else uncached.add(name)
         }
         if (gpuName != "Unknown GPU") {
-            uncached.chunked(25).forEach { batch ->
+            uncached.chunked(100).forEach { batch ->
                 GameCompatibilityService.fetchCompatibility(batch, gpuName)?.let {
                     GameCompatibilityCache.cacheAll(it)
                     responses.putAll(it)
@@ -142,6 +142,10 @@ class GogRecommendationsViewModel @Inject constructor(
             GameSource.entries.firstNotNullOfOrNull { source -> all[source]?.get(name) }?.let { name to it }
         }.toMap()
     }
+
+    private fun compatibilityStatusFor(
+        r: GameCompatibilityService.GameCompatibilityResponse,
+    ): GameCompatibilityStatus = GameCompatibilityService.statusFor(r)
 
     private suspend fun collectOwnedGames(): List<OwnedGameRef> =
         GogSeedCollector.collect(context, libraryPlayHistoryDao, gogGameDao, epicGameDao, amazonGameDao)
