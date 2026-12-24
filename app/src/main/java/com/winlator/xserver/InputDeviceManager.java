@@ -107,6 +107,54 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         return pointWindow;
     }
 
+    /**
+     * Core button delivery. Motion already goes through the grab listener; buttons
+     * used to call Window.sendEvent, which only sees SelectInput. Wine's ClipCursor
+     * grab asks for ButtonPress/Release on the grab mask, so hover worked and clicks
+     * never reached the guest.
+     */
+    private void deliverPointerButton(Window eventWindow, int eventId, Event event) {
+        Window grabWindow = xServer.grabManager.getWindow();
+        EventListener grabListener = xServer.grabManager.getEventListener();
+        boolean grabActive = grabWindow != null && grabWindow.attributes.isEnabled();
+        boolean grabInterested = grabListener != null && grabListener.isInterestedIn(eventId);
+        android.util.Log.d("MouseClickDbg", "deliver eventId=" + eventId
+                + " eventWindow=" + (eventWindow != null ? eventWindow.id : -1)
+                + " grabWindow=" + (grabWindow != null ? grabWindow.id : -1)
+                + " ownerEvents=" + xServer.grabManager.isOwnerEvents()
+                + " grabInterested=" + grabInterested
+                + " grabMask=" + (grabListener != null ? grabListener.eventMask.getBits() : -1));
+        // Match motion: an active grab delivers by the grab mask, not the grab
+        // window's SelectInput. Wine ClipCursor grabs ButtonPress/Release on a
+        // clip window that never selected those core events.
+        if (grabActive) {
+            if (xServer.grabManager.isOwnerEvents() && eventWindow != null
+                    && eventWindow.attributes.isEnabled()) {
+                eventWindow.sendEvent(eventId, event, xServer.grabManager.getClient());
+                return;
+            }
+            if (grabInterested) {
+                grabListener.sendEvent(event);
+                return;
+            }
+        }
+        if (eventWindow != null && eventWindow.attributes.isEnabled()) {
+            eventWindow.sendEvent(eventId, event);
+        }
+    }
+
+    private Window resolvePointerButtonWindow(int eventId) {
+        Window grabWindow = xServer.grabManager.getWindow();
+        if (grabWindow != null && grabWindow.attributes.isEnabled()) {
+            return grabWindow;
+        }
+        Window eventWindow = pointWindow.getAncestorWithEventId(eventId);
+        if (eventWindow == null && eventId != Event.BUTTON_PRESS) {
+            eventWindow = pointWindow.getAncestorWithEventId(Event.BUTTON_PRESS);
+        }
+        return eventWindow;
+    }
+
     private void sendEvent(Window window, int eventId, Event event) {
         Window grabWindow = xServer.grabManager.getWindow();
         if (grabWindow != null && grabWindow.attributes.isEnabled()) {
@@ -167,28 +215,40 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
 
     @Override
     public void onPointerButtonPress(Pointer.Button button) {
+        android.util.Log.d("MouseClickDbg", "X press begin " + button
+                + " relative=" + xServer.isRelativeMouseMovement()
+                + " grab=" + (xServer.grabManager.getWindow() != null));
         if (xServer.isRelativeMouseMovement()) {
             WinHandler winHandler = xServer.getWinHandler();
             int wheelDelta = button == Pointer.Button.BUTTON_SCROLL_UP ? MOUSE_WHEEL_DELTA : (button == Pointer.Button.BUTTON_SCROLL_DOWN ? -MOUSE_WHEEL_DELTA : 0);
             winHandler.mouseEvent(MouseEventFlags.getFlagFor(button, true), 0, 0, wheelDelta);
         }
         else {
+            updatePointWindow();
             Window grabWindow = xServer.grabManager.getWindow();
-            if (grabWindow == null) {
-                grabWindow = pointWindow.getAncestorWithEventId(Event.BUTTON_PRESS);
-                if (grabWindow != null) xServer.grabManager.activatePointerGrab(grabWindow);
+            Window eventWindow = resolvePointerButtonWindow(Event.BUTTON_PRESS);
+            if (grabWindow == null && eventWindow != null) {
+                xServer.grabManager.activatePointerGrab(eventWindow);
             }
 
-            if (grabWindow != null && grabWindow.attributes.isEnabled()) {
+            android.util.Log.d("MouseClickDbg", "X press target grabWindow="
+                    + (grabWindow != null ? grabWindow.id : -1)
+                    + " enabled=" + (grabWindow != null && grabWindow.attributes.isEnabled())
+                    + " eventWindow=" + (eventWindow != null ? eventWindow.id : -1)
+                    + " pointWindow=" + (pointWindow != null ? pointWindow.id : -1));
+            if (eventWindow != null && eventWindow.attributes.isEnabled()) {
                 Bitmask eventMask = createPointerEventMask();
                 eventMask.unset(button.flag());
 
                 short x = xServer.pointer.getX();
                 short y = xServer.pointer.getY();
-                short[] localPoint = grabWindow.rootPointToLocal(x, y);
+                short[] localPoint = eventWindow.rootPointToLocal(x, y);
 
-                Window child = grabWindow.isAncestorOf(pointWindow) ? pointWindow : null;
-                grabWindow.sendEvent(Event.BUTTON_PRESS, new ButtonPress(button.code(), xServer.windowManager.rootWindow, grabWindow, child, x, y, localPoint[0], localPoint[1], eventMask));
+                Window child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
+                deliverPointerButton(
+                        eventWindow,
+                        Event.BUTTON_PRESS,
+                        new ButtonPress(button.code(), xServer.windowManager.rootWindow, eventWindow, child, x, y, localPoint[0], localPoint[1], eventMask));
             }
             emitXiPointer(XInput2Extension.XI_BUTTON_PRESS, button.code());
         }
@@ -201,13 +261,8 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
             winHandler.mouseEvent(MouseEventFlags.getFlagFor(button, false), 0, 0, 0);
         }
         else {
-            Window grabWindow = xServer.grabManager.getWindow();
-            Window eventWindow = grabWindow != null
-                    ? grabWindow
-                    : pointWindow.getAncestorWithEventId(Event.BUTTON_RELEASE);
-            if (eventWindow == null) {
-                eventWindow = pointWindow.getAncestorWithEventId(Event.BUTTON_PRESS);
-            }
+            updatePointWindow();
+            Window eventWindow = resolvePointerButtonWindow(Event.BUTTON_RELEASE);
 
             if (eventWindow != null && eventWindow.attributes.isEnabled()) {
                 Bitmask eventMask = createPointerEventMask();
@@ -215,11 +270,12 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
                 short y = xServer.pointer.getY();
                 short[] localPoint = eventWindow.rootPointToLocal(x, y);
                 Window child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
-                // Mirror ButtonPress: deliver by event id. The old sendEvent(window, mask)
-                // path dropped releases while an implicit grab was active (window was null and
-                // the grab mask often lacked BUTTON_RELEASE), so xterm kept Button1 down and
-                // ignored KeyPress after every click.
-                eventWindow.sendEvent(
+                // Mirror ButtonPress: an active XGrabPointer (Wine ClipCursor) delivers
+                // by the grab mask, which is not the same as the grab window's SelectInput.
+                // Implicit grabs still fall back to the window listener so xterm keeps
+                // ButtonRelease even when the grab mask omitted it.
+                deliverPointerButton(
+                        eventWindow,
                         Event.BUTTON_RELEASE,
                         new ButtonRelease(
                                 button.code(),
