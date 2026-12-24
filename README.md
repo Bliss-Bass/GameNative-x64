@@ -83,6 +83,11 @@ Update to the latest release first; raw mouse input and pointer capture were fix
 `v1.2.0-x64.31`. If a game still ignores the mouse, open the in-game quick menu, go to
 *Shooter Mode Settings*, and turn on *Relative mouse input*.
 
+**The cursor moves, but menu clicks do nothing.**
+That is a different path from cursor motion. Wine/Proton menus need a core ButtonPress.
+Shift+Esc Quick Menu mouse working does not prove guest clicks work. After an upstream
+merge, see [Wine menu clicks](docs/BLISS-X64.md#wine-menu-clicks-after-an-upstream-merge).
+
 **Where do I report a bug?**
 Open an issue on [Bliss-Bass/GameNative-x64](https://github.com/Bliss-Bass/GameNative-x64/issues/new/choose)
 with the x86 bug report form. The app's *Help & Support* and update checks point here too.

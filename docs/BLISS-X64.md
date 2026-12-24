@@ -131,6 +131,29 @@ app prefs. Use it for `su`; day-to-day sessions still start as `gnx`.
 - Jobs: optional `"backend":"hostns"` in the job JSON
 - Stock Googlebook / Play installs: client/daemon absent → UI stays on PRoot only
 
+## Wine menu clicks after an upstream merge
+
+After an upstream merge, Wine/Proton menu clicks can die even though the cursor still moves.
+That has happened before. Check a real guest menu click after every merge slice.
+
+- Shift+Esc Quick Menu is Compose, not the guest X path. Overlay mouse working does not prove
+  guest clicks work.
+- Captured clicks can reach `XServer.injectPointerButtonPress` and still never become a Wine
+  core ButtonPress.
+- Wine ClipCursor uses `XGrabPointer` on a clip window that does not SelectInput ButtonPress.
+  Motion already used the grab mask; buttons used `Window.sendEvent`, which only sees SelectInput.
+- Proton 10 `winex11` ignores `XI_ButtonPress` for menus. Core ButtonPress is required.
+- Fix: `32b1ed1f` on `merge/upstream-1.3.0`. `InputDeviceManager.deliverPointerButton` delivers
+  grabbed press/release through the grab listener/mask, matching motion.
+- Proven on Lineout Prodeus: deliver logged; PRESS TO START and User Name click worked.
+
+This is not a guarantee for every mouse game. Relative mouse goes to `WinHandler`. Android may
+fail to inject. Raw/relative readers are separate. Linux sessions already had uncaptured-button
+forwarding.
+
+Photosensitivity Warning: cursor motion may not register until Return. Device driving that
+worked: keyboard Return, then virtual touchpad.
+
 ## Roadmap
 
 - **R8 minification** - fix the Compose recomposition loop ANR so release builds can drop

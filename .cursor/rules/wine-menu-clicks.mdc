@@ -1,0 +1,11 @@
+---
+description: After upstream merges, verify Wine menu clicks, not just cursor motion
+alwaysApply: true
+---
+
+# Wine menu clicks
+
+After an upstream merge, Wine/Proton menu clicks can die even though the cursor still moves.
+Shift+Esc Quick Menu is Compose and is not the guest X path. Grabbed ButtonPress/Release must
+go through the grab listener/mask (`InputDeviceManager.deliverPointerButton`, `32b1ed1f`).
+See `docs/BLISS-X64.md` (Wine menu clicks) and the merge checklist in `docs/UPSTREAM_MERGE.md`.

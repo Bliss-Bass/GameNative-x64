@@ -28,6 +28,10 @@ After resolving:
 - Run the unit tests, then launch Boltgun, Selaco and Half-Life 2 on an Intel device with a mouse
   (in-game mouse look), check Automatic and Software copy presentation, run `scripts/linux-test`
   A to G, a Linux Services job, and a stub app launch.
+- After an upstream merge, verify Wine/Proton menu clicks, not just cursor motion. Hover can work
+  while clicks die if `InputDeviceManager` stops delivering grabbed ButtonPress/Release through
+  the grab mask (`deliverPointerButton`). Shift+Esc Quick Menu mouse is Compose and does not
+  prove the guest X path. See [BLISS-X64.md](BLISS-X64.md#wine-menu-clicks-after-an-upstream-merge).
 
 ## Where we diverge, and how it is gated
 
