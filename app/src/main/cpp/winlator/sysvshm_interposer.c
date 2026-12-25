@@ -12,11 +12,12 @@
  *   1 + i32 shmid  -> one byte, with the fd as SCM_RIGHTS ancillary data
  *   2 + i32 shmid  -> nothing
  */
-#include <android/log.h>
+#define _GNU_SOURCE
 #include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -24,11 +25,24 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#ifndef __ANDROID__
+#include <dlfcn.h>
+#include <sys/ipc.h>
+#include <sys/sem.h>
+#endif
 
+#ifdef __ANDROID__
+#include <android/log.h>
 #define LOG_TAG "sysvshm"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 #define LOGD(...) \
     do { if (debug_enabled()) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__); } while (0)
+#else
+#define LOGE(...) \
+    do { fprintf(stderr, "sysvshm: "); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } while (0)
+#define LOGD(...) \
+    do { if (debug_enabled()) { fprintf(stderr, "sysvshm: "); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
+#endif
 
 #define REQUEST_SHMGET 0
 #define REQUEST_GET_FD 1
@@ -217,7 +231,64 @@ static int request_fd(int shmid) {
     return fd;
 }
 
+#ifndef __ANDROID__
+/*
+ * Steam's GLX path talks to guest Xwayland, which uses real SysV shm.
+ * The ashmem broker is only for clients of the Android X server. When the
+ * broker env is unset, or the id was not issued here, use the host calls.
+ */
+static bool broker_configured(void) {
+    const char *path = getenv("ANDROID_SYSVSHM_SERVER");
+    return path != NULL && path[0] != '\0';
+}
+
+static int real_shmget(key_t key, size_t size, int flags) {
+    static int (*fn)(key_t, size_t, int) = NULL;
+    if (fn == NULL) fn = (int (*)(key_t, size_t, int))dlsym(RTLD_NEXT, "shmget");
+    if (fn == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return fn(key, size, flags);
+}
+
+static void *real_shmat(int shmid, const void *addr, int flags) {
+    static void *(*fn)(int, const void *, int) = NULL;
+    if (fn == NULL) fn = (void *(*)(int, const void *, int))dlsym(RTLD_NEXT, "shmat");
+    if (fn == NULL) {
+        errno = ENOSYS;
+        return (void *)-1;
+    }
+    return fn(shmid, addr, flags);
+}
+
+static int real_shmdt(const void *addr) {
+    static int (*fn)(const void *) = NULL;
+    if (fn == NULL) fn = (int (*)(const void *))dlsym(RTLD_NEXT, "shmdt");
+    if (fn == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return fn(addr);
+}
+
+static int real_shmctl(int shmid, int cmd, struct shmid_ds *buf) {
+    static int (*fn)(int, int, struct shmid_ds *) = NULL;
+    if (fn == NULL) fn = (int (*)(int, int, struct shmid_ds *))dlsym(RTLD_NEXT, "shmctl");
+    if (fn == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return fn(shmid, cmd, buf);
+}
+#endif
+
 int shmget(key_t key, size_t size, int flags) {
+#ifndef __ANDROID__
+    if (!broker_configured()) {
+        return real_shmget(key, size, flags);
+    }
+#endif
     (void)key;
     (void)flags;
 
@@ -250,8 +321,14 @@ int shmget(key_t key, size_t size, int flags) {
 
     if (shmid <= 0) {
         pthread_mutex_unlock(&lock);
+#ifndef __ANDROID__
+        /* After the Steam uid drop the broker socket is often unreachable.
+         * Guest Xwayland still has real SysV shm, so use that instead. */
+        return real_shmget(key, size, flags);
+#else
         errno = ENOMEM;
         return -1;
+#endif
     }
 
     segments[segment_count++] = (segment){ .shmid = shmid, .size = size };
@@ -262,8 +339,6 @@ int shmget(key_t key, size_t size, int flags) {
 }
 
 void *shmat(int shmid, const void *addr, int flags) {
-    (void)addr;
-
     LOGD("-> shmat(%d, flags=%d)", shmid, flags);
 
     pthread_mutex_lock(&lock);
@@ -271,10 +346,15 @@ void *shmat(int shmid, const void *addr, int flags) {
     segment *entry = find_by_id(shmid);
     if (entry == NULL) {
         pthread_mutex_unlock(&lock);
+#ifndef __ANDROID__
+        return real_shmat(shmid, addr, flags);
+#else
         LOGE("shmat(%d) for a segment we did not create", shmid);
         errno = EINVAL;
         return (void *)-1;
+#endif
     }
+    (void)addr;
     if (entry->addr != NULL) {
         void *existing = entry->addr;
         pthread_mutex_unlock(&lock);
@@ -315,9 +395,13 @@ int shmdt(const void *addr) {
     segment *entry = find_by_addr(addr);
     if (entry == NULL) {
         pthread_mutex_unlock(&lock);
+#ifndef __ANDROID__
+        return real_shmdt(addr);
+#else
         LOGE("shmdt(%p) for an address we did not map", addr);
         errno = EINVAL;
         return -1;
+#endif
     }
 
     munmap(entry->addr, entry->size);
@@ -360,9 +444,13 @@ int shmctl(int shmid, int cmd, struct shmid_ds *buf) {
     segment *entry = find_by_id(shmid);
     if (entry == NULL) {
         pthread_mutex_unlock(&lock);
+#ifndef __ANDROID__
+        return real_shmctl(shmid, cmd, buf);
+#else
         LOGE("shmctl(%d, cmd=%d) for a segment we do not know", shmid, cmd);
         errno = EINVAL;
         return -1;
+#endif
     }
 
     int result = 0;
@@ -400,3 +488,64 @@ int shmctl(int shmid, int cmd, struct shmid_ds *buf) {
 int libandroid_shmctl(int shmid, int cmd, struct shmid_ds *buf) {
     return shmctl(shmid, cmd, buf);
 }
+
+#ifndef __ANDROID__
+/*
+ * HOSTNS starts Steam as root, then Steam drops to the app uid. SysV semaphores
+ * created with mode 0600 stay root-only, and the dropped client asserts
+ * "Permission denied" in threadtools. Mode 0666 lets that uid keep using the
+ * same HOSTNS IPC namespace.
+ */
+int semget(key_t key, int nsems, int semflg) {
+    static int (*real_semget)(key_t, int, int) = NULL;
+    if (real_semget == NULL) {
+        real_semget = (int (*)(key_t, int, int))dlsym(RTLD_NEXT, "semget");
+        if (real_semget == NULL) {
+            errno = ENOSYS;
+            return -1;
+        }
+    }
+    if (semflg & IPC_CREAT) {
+        semflg = (semflg & ~0777) | 0666;
+    }
+    return real_semget(key, nsems, semflg);
+}
+
+/*
+ * HOSTNS keep-root starts Steam as uid 0. Steam then seteuid()s to the app uid
+ * and leaves ruid 0. GTK2 treats that as setuid and gtk_init() calls exit(1).
+ * Report matching ids to GTK without dropping the saved root uid that
+ * pressure-vessel still needs for the SteamRT reexec.
+ */
+int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid) {
+    static int (*real_getresuid)(uid_t *, uid_t *, uid_t *) = NULL;
+    if (real_getresuid == NULL) {
+        real_getresuid = (int (*)(uid_t *, uid_t *, uid_t *))dlsym(RTLD_NEXT, "getresuid");
+        if (real_getresuid == NULL) {
+            errno = ENOSYS;
+            return -1;
+        }
+    }
+    int rc = real_getresuid(ruid, euid, suid);
+    if (rc == 0 && ruid && euid && suid && *ruid != *euid) {
+        *ruid = *suid = *euid;
+    }
+    return rc;
+}
+
+int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid) {
+    static int (*real_getresgid)(gid_t *, gid_t *, gid_t *) = NULL;
+    if (real_getresgid == NULL) {
+        real_getresgid = (int (*)(gid_t *, gid_t *, gid_t *))dlsym(RTLD_NEXT, "getresgid");
+        if (real_getresgid == NULL) {
+            errno = ENOSYS;
+            return -1;
+        }
+    }
+    int rc = real_getresgid(rgid, egid, sgid);
+    if (rc == 0 && rgid && egid && sgid && *rgid != *egid) {
+        *rgid = *sgid = *egid;
+    }
+    return rc;
+}
+#endif

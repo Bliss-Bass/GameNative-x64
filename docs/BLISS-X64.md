@@ -104,6 +104,8 @@ To start over: **Linux Apps → trash icon (Reset Linux environment)**, or
   ~1.7x overshoot on ax86 displays
 - Launcher entries are kept even when Android cannot decode their icon at scan time
 - Drawer-launched Linux apps get the app list as their task parent
+- Extra debug logging (Linux Apps, or `debug.gamenative.linuxdebug=1`) tails the
+  guest Steam console to logcat tag `LinuxSessionDebug` and reports a 20s stall
 
 ## Host-namespace Linux backend (Bass-only)
 
@@ -238,7 +240,7 @@ Locked plan for that optional mode:
   GameNative `Surface`, preferring dma-buf import. A per-frame CPU copy is not
   acceptable as the first enabled path.
 - The Steam UI session defaults to fullscreen, the same way a Wine game leaves
-  freeform. Android's window controls can restore freeform if the user wants it.
+  freeform. Drag down twice from the top of the screen to restore freeform.
 - Order: bind the library and publish GameNative titles as non-Steam
   shortcuts; finish nested gamescope + Xwayland; present that session; then
   launch from the Deck UI through the chosen runner.
@@ -255,8 +257,8 @@ Already landed:
   HOSTNS still needs the OS inner script to grow the same bind. Lineout has the
   Linux Steam client installed; listing still needs a logged-in Steam UI.
 - The Linux Steam UI session requests fullscreen windowing on launch. Other
-  Linux apps stay freeform. Android's caption controls can still make the Steam
-  window freeform.
+  Linux apps stay freeform. Drag down twice from the top of the screen to make
+  the Steam window freeform.
 - Steam's pressure-vessel runtime needs user namespaces. PRoot fails that check
   (`bwrap: Creating newroot failed`), and HOSTNS as the unprivileged `gnx` login
   cannot create those namespaces. On Bass the Steam UI therefore starts through
@@ -270,8 +272,17 @@ Already landed:
   is x86-64 Android and does not link `libgamenative_drm.so`,
   `libadrenotools_gamescope.so`, or `libandroid.so`. `HostGamescopePayload`
   extracts the archive to `filesDir/gamescope_x86_64` on x86; it does not start
-  a gamescope session. Lineout can run that binary. Xwayland runtime packaging
-  still needs `libGL`, and the Surface present path is a later slice.
+  a gamescope session. Lineout can run that binary. The Ubuntu guest also
+  installs distro `xwayland`, `gamescope`, `mesa-utils`, `weston`, and
+  `mesa-vulkan-drivers` for the Steam UI runtime, plus the DroidDeck host
+  extras Steam UI still needed on x86: Noto fonts, `xdg-utils`,
+  `pulseaudio-utils`, `libxcb-keysyms1`, `libopengl0`, `libarchive-tools`,
+  `zstd`, `python3-zstandard`, `strace`, and `libwlroots-0.19`. Noble has no gamescope
+  package, so that install uses the 24.04 backport PPA, which also supplies
+  wlroots 0.19 and the newer pixman it needs. Steam UI starts
+  guest Weston pixman on Android X and points Steam at Xwayland for GLX.
+  Linux guests LD_PRELOAD a glibc sysvshm interposer so Weston can present
+  through MIT-SHM. Settings gamescope and `PRESENT_PATH_READY` stay off.
 - Leave `GameNativeDrm.kt` and the ARM JNI names alone. Gate the x86 path with
   `HostGamescope` so merge hooks stay one-liners. `XServerScreen` already asks
   `HostGamescope.forceX11Session()` instead of hard-coding the x86 X11 force.

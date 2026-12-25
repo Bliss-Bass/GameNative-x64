@@ -168,7 +168,24 @@ object LinuxSessions {
                 synchronized(held) {
                     held[key] = Held(key, label, argv, target?.distroId ?: appDistro, session, width, height, densityDpi)
                 }
+                val steamUi = LinuxSteamSession.isUiSession(argv, key)
+                if (steamUi) {
+                    LinuxRootfs.ensureSteamUiRuntime(context).getOrThrow()
+                }
                 withContext(Dispatchers.IO) { argv?.let { session.run(it) } }
+                LinuxGuestLogWatch.start(
+                    key = key,
+                    rootfs = LinuxDistros.rootfsDir(context, target?.distroId ?: appDistro),
+                    steamUi = steamUi,
+                    alive = { session.isRunning },
+                )
+                LinuxSessionDebug.log(
+                    "[LinuxSessionDebug]: opened %s argv=%s steamUi=%s backend=%s",
+                    key,
+                    argv,
+                    steamUi,
+                    backend.key,
+                )
                 publish()
 
                 // Started while a window is up, which is what makes starting a foreground
@@ -228,6 +245,7 @@ object LinuxSessions {
 
     fun stop(context: Context, key: String) {
         val session = synchronized(held) { held.remove(key) } ?: return
+        LinuxGuestLogWatch.stop(key)
         publish()
 
         scope.launch {
@@ -246,6 +264,7 @@ object LinuxSessions {
 
     fun stopAll(context: Context) {
         val all = synchronized(held) { held.values.toList().also { held.clear() } }
+        LinuxGuestLogWatch.stopAll()
         publish()
 
         scope.launch {
@@ -263,6 +282,7 @@ object LinuxSessions {
      */
     fun restart(context: Context, key: String) {
         val previous = synchronized(held) { held.remove(key) } ?: return
+        LinuxGuestLogWatch.stop(key)
         publish()
 
         scope.launch {

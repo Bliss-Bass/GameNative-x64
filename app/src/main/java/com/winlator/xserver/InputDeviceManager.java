@@ -13,6 +13,7 @@ import com.winlator.xserver.events.EnterNotify;
 import com.winlator.xserver.events.Event;
 import com.winlator.xserver.events.KeyPress;
 import com.winlator.xserver.events.KeyRelease;
+import com.winlator.xserver.events.KeymapNotify;
 import com.winlator.xserver.events.LeaveNotify;
 import com.winlator.xserver.events.MappingNotify;
 import com.winlator.xserver.events.MotionNotify;
@@ -211,6 +212,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         Bitmask keyButMask = getKeyButMask();
         sendEvent(windowA, Event.LEAVE_WINDOW, new LeaveNotify(detailA, xServer.windowManager.rootWindow, windowA, null, x, y, localPointA[0], localPointA[1], keyButMask, mode, sameScreenAndFocus));
         sendEvent(windowB, Event.ENTER_WINDOW, new EnterNotify(detailB, xServer.windowManager.rootWindow, windowB, null, x, y, localPointB[0], localPointB[1], keyButMask, mode, sameScreenAndFocus));
+        sendEvent(windowB, Event.KEYMAP_STATE, new KeymapNotify());
     }
 
     @Override

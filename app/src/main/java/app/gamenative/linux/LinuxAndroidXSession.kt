@@ -184,9 +184,10 @@ class LinuxAndroidXSession private constructor(
             server.windowManager.setAutomanageTopLevel(true)
             xServer = server
 
+            LinuxGuestSysvshm.install(context, rootfs)
             val shm = SysVSharedMemoryComponent(
                 server,
-                UnixSocketConfig.createSocket(sessionRoot.absolutePath, UnixSocketConfig.SYSVSHM_SERVER_PATH),
+                UnixSocketConfig.createSocket(rootfs.absolutePath, LinuxGuestSysvshm.SOCKET_RELATIVE_PATH),
             )
             val xComp = XServerComponent(
                 server,
@@ -195,6 +196,8 @@ class LinuxAndroidXSession private constructor(
             sysVComponent = shm
             xServerComponent = xComp
             shm.start()
+            LinuxGuestSysvshm.socketFile(rootfs).setReadable(true, false)
+            LinuxGuestSysvshm.socketFile(rootfs).setWritable(true, false)
             xComp.start()
 
             awaitSocket()
@@ -208,7 +211,7 @@ class LinuxAndroidXSession private constructor(
                 LinuxAppReconciler.reconcile(context, LinuxAppScanner.scan(context))
             }
 
-            // Openbox needs XKB/Shape/RandR that Winlator does not advertise and SIGSEGVs on
+            // Openbox needs XKB/Shape that Winlator does not advertise and SIGSEGVs on
             // BadImplementation. Wine games never use a guest WM either — DesktopHelper plus
             // [installAppWindowFitter] fill application windows instead.
             if (File(rootfs, "usr/bin/xsettingsd").exists()) {
@@ -615,6 +618,8 @@ class LinuxAndroidXSession private constructor(
         }
         val sm0 = File(sessionRoot, "tmp/.sysvshm/SM0")
         if (sm0.exists()) sm0.delete()
+        val guestSm0 = LinuxGuestSysvshm.socketFile(rootfs)
+        if (guestSm0.exists()) guestSm0.delete()
     }
 
     private suspend fun awaitSocket() {
@@ -646,6 +651,7 @@ class LinuxAndroidXSession private constructor(
     private fun graphicalEnv(): Map<String, String> = buildMap {
         put("DISPLAY", ":0")
         putAll(LinuxProgramLauncher.mesaEnv())
+        if (LinuxGuestSysvshm.available(rootfs)) putAll(LinuxGuestSysvshm.env())
         putAll(LinuxThemeSync.env(context))
         // Qt does not always honor XSETTINGS; pin the same matched DPI the server advertises.
         put("QT_FONT_DPI", sessionDpi.toString())

@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.content.Context
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gamenative.BuildConfig
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.enums.LinuxDisplayBackend
@@ -206,6 +208,9 @@ fun LinuxAppsScreen(
             ScaleRow()
             SessionBackendRow()
             SessionModeRow()
+            if (BuildConfig.BLISS_PORT_DEBUG) {
+                ExtraDebugLoggingRow()
+            }
         }
 
         val chosen = apps.orEmpty().filter { it.id in selected }
@@ -644,6 +649,41 @@ private fun SessionModeRow() {
                 }
             }
         }
+    }
+}
+
+/**
+ * Extra Linux-session logcat. modernX64 keeps [BuildConfig.BLISS_PORT_DEBUG] on;
+ * this switch is what actually turns the watcher and helper staging lines on.
+ */
+@Composable
+private fun ExtraDebugLoggingRow() {
+    var enabled by rememberSaveable { mutableStateOf(PrefManager.extraDebugLogging) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.extra_debug_logging),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = stringResource(R.string.linux_extra_debug_logging_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = PluviaTheme.colors.textMuted,
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = {
+                enabled = it
+                PrefManager.extraDebugLogging = it
+            },
+        )
     }
 }
 

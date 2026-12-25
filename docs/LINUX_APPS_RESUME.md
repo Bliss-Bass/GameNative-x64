@@ -33,51 +33,117 @@ this Ubuntu guest, with GameNative's existing Steam libraries bound in rather th
 copied, and those titles listed as non-Steam shortcuts. PRoot already binds the
 libraries and writes the shortcut file. Default Linux desktop and app sessions
 stay on Android X. Gamescope is only the display server for that optional mode.
-The Steam UI session defaults to fullscreen like a game; Android window controls
-can restore freeform. Steam needs user namespaces, so on Bass that session uses
+The Steam UI session defaults to fullscreen like a game. Drag down twice from
+the top of the screen to restore freeform. Steam needs user namespaces, so on Bass that session uses
 HOSTNS as root. Lineout got past that check. HOSTNS does not yet see the extra
 Steam library bind.
 
-Paused 2026-12-24 night: Steam UI still does not paint a usable client. Resume
-from here tomorrow. Installed APK is still `6d1d47f0` (1.2.2 / 167). No
-GameNative source edits landed for the white screen. Device guest was mutated.
+2026-12-25: RANDR is on Android X. Live Lineout copies of the host libs that
+SteamRT omits (`libstdc++`, `libffi.so.8`, `libresolv.so.2`, …) into the
+pressure-vessel unpack `usr/lib/x86_64-linux-gnu` got `steamui.so` loaded.
+Steam then logged `OpenGL GLX extension not supported by display` and exited.
+Android X still has no GLX. Product helper
+`/root/.config/gamenative/steam-ui-pv.sh` stages those libs as HOSTNS root.
+The RANDR + runtime-package + helper APK still needs a device smoke.
+Steam UI runtime packages now also pull guest `xwayland`, `gamescope`, and
+`mesa-utils` (`glxinfo`). Noble dropped gamescope, so the guest adds
+`ppa:3v1n0/gamescope` and pins only the newer wlroots/wayland/libliftoff
+packages that backport needs. Ubuntu installs the gamescope binary at
+`/usr/games/gamescope`. Lineout `ldd` of Xwayland, gamescope, and glxinfo
+found no missing shared libraries. Installing those bins does not start a
+gamescope session or turn on `PRESENT_PATH_READY`.
+
+The 15:01 APK installed those packages, then crashed with
+`Steam UI runtime install incomplete, missing: usr/bin/gamescope`.
+The marker is now `usr/games/gamescope`. The 15:10 APK launched Steam UI
+without that crash. Steam still paints nothing (MIT-SHM attach fails),
+then after taps steamui loaded and the client exited on
+`OpenGL GLX extension not supported by display`. Guest Xwayland is
+installed, but this session is still talking to Android X.
+
+Fullscreen Steam UI hid the update and fatal dialogs. Dragging down twice
+from the top of the screen restored freeform on Lineout and showed
+`Steam - Fatal Error` / `Failed to load steamui.so`. This launch's console
+said `dlmopen steamui.so failed: libz.so.1: cannot open shared object file`.
+Unpack `tmp-PY5X03` appeared at 15:13:04, steamui failed at 15:13:07, and
+the helper finished staging at 15:13:11. The helper now copies `libz.so.1`
+with the other critical sonames before the slower full host-lib copy.
+The 15:45 APK relaunch loaded steamui with no `libz.so.1` miss, then
+Steam exited again on `OpenGL GLX extension not supported by display`.
+
+GLX probe on Lineout: guest gamescope has no x11 backend. Headless
+gamescope plus Xwayland gave accelerated Intel GLX after installing
+`mesa-vulkan-drivers`, with `XDG_RUNTIME_DIR` and a root-owned
+`/tmp/.X11-unix`. Nested `--backend sdl` on Android X hung after script
+load. During the weston x11 probe, userdata remounted `emergency_ro`
+after `dm-0` I/O errors, so device writes stopped.
+
+After reboot, Steam verified and restarted, then exited on GLX. The
+Android side never painted that restart: Linux guests used real SysV
+shmids the X server cannot attach, and weston x11 died because Android X
+did not advertise XKEYBOARD (`libxcb` then closed the connection). The
+Steam UI launch now starts guest Weston pixman + Xwayland, preloads a
+glibc sysvshm interposer, and talks to a broker socket on
+`/run/gamenative-sysvshm/SM0`. Settings gamescope and
+`PRESENT_PATH_READY` stay off.
+
+2026-12-25: Lineout guest now also has the remaining DroidDeck x86 host
+packages that were still missing: `fonts-noto-core`,
+`fonts-noto-color-emoji`, `xdg-utils`, `pulseaudio-utils`,
+`libxcb-keysyms1`, `libopengl0`, plus debug/file extras `libarchive-tools`,
+`zstd`, `python3-zstandard`, `strace`, and `libwlroots-0.19`. Noble's
+gamescope PPA supplies wlroots 0.19 after pinning `libpixman-1-0` to that
+PPA. `libc-gconv-modules-extra` is not a Noble package; the guest already
+has libc6 gconv modules. Live `ldd` of steam/steamui/steamwebhelper was
+already clean. The restarted client is still hitting the uid-drop IPC
+assertions after those packages landed.
+
+Linux session extra logging is off unless Extra debug logging is on, or
+`adb shell setprop debug.gamenative.linuxdebug 1`. modernX64 keeps
+`BLISS_PORT_DEBUG`; other flavors stay quiet. When it is on, logcat tag
+`LinuxSessionDebug` tails `console-linux.txt` and `bootstrap_log.txt` from
+the current length, marks lines with failed/error/No such file/dlmopen/GLX,
+and warns if a Steam UI console sits still for 20s. The PV helper then
+prints unpack and `libstdc++` staging to stderr.
 
 What Lineout showed:
 - Fullscreen stays white until a tap/click expose. Then the small Steam dialog
   is visible top-left on the dark APP background. Loading-bar / "Checking for
   available updates" / "Verifying installation" is SteamUpdateUI. The bar looks
   frozen because MIT-SHM attach fails `BadAccess` and later frames never present.
-- `WindowManager.configureWindow` APP fill-lock stretches sizable top-levels,
+- `WindowManager.configureWindow` APP fill-lock stretched sizable top-levels,
   including `WM_TRANSIENT_FOR` dialogs, to 2160x1440. `fitTopLevel` already
-  centers those transients; fill-lock undoes that.
+  centers those transients; fill-lock undoes that. 2026-12-25 Lineout: Steam
+  bootstrap sat 30 min on `Updating symlink` with a white screen; one tap
+  exposed the 480x176 update dialog and the console immediately continued.
+  Fill-lock now leaves transients and DIALOG/SPLASH at their own size.
+- After that expose, inner Steam still failed `dlmopen steamui.so`:
+  `libstdc++.so.6: No such file or directory`. The PV helper had been killed
+  during diagnosis, so unpack `tmp-94JI03` stayed `0700` with no staged
+  `libstdc++`.
 - X opcodes 24 `ConvertSelection`, 31 `GrabKeyboard`, and 32 `UngrabKeyboard`
   are unimplemented and return `BadRequest`.
 - Launch that reaches steamui: `am start --user 0 -n app.gamenative/.MainActivity
   -a app.gamenative.action.LINUX_DESKTOP --es linux_argv '/usr/games/steam
   -no-child-update-ui' --es linux_label Steam`. Stub `entryId=steam` drops extra
   argv. After unclean stop, bootstrap can sit ~1–3 min after "Verification
-  complete" before SteamRT reexec. Inner client then stalls ~15–90s after
-  `Xlib: RANDR missing`. Wait for the console, then `input tap 1080 720`.
+  complete" before SteamRT reexec. Wait for the console, then `input tap 1080 720`.
 - `-no-child-update-ui` is required. Without it, leftover `child-update-ui`
   holds `steam.pipe` and the reexec'd client says Steam is already running.
 - Inner Steam starts uid 0, then drops euid to the app uid `10194`. Pressure-
   vessel leaves container `/run`, `/run/host`, and `/usr` `0700 root`. After the
   drop, `dlmopen steamui.so` failed `libstdc++.so.6: Permission denied` because
   the override symlink is `/run/host/lib/x86_64-linux-gnu/libstdc++.so.6.0.33`.
-- Live unlock: chmod container `/run` and `/run/host` 755 via
-  `/proc/<inner>/root`, and chmod the writable unpack dir
-  `steamrt64/pv-runtime/.../var/tmp-*/usr` because the container `/usr` bind is
-  read-only. Helper left on device: `/data/local/tmp/steam-runtime-unlock.sh`.
-  After that unlock, the same load failed `libstdc++.so.6: No such file or
-  directory` and Steam exited. Next job is to make steamui's ELF64 deps visible
-  on a searchable path (`$ORIGIN` / steamrt64, or a working runtime search),
-  without staging i386 copies or shadowing compiler runtime with unreadable
-  files. Earlier live copies into steamrt64 walked librt → gobject → pipewire →
-  ELFCLASS32 → libstdc++ Permission denied.
+- Live unlock plus copies into PV aliases were not enough: aliases are searched
+  only when `LD_LIBRARY_PATH` is honoured, and the unpack default lib dir still
+  had no `libstdc++.so.6`. Copying omitted ELF64 host libs into that default dir
+  walked steamui from libstdc++ → libffi → libresolv → loaded. Next failure is
+  missing GLX on Android X, then `XOpenIM()`.
 - Also still open: OpenSSL "unable to load trusted SSL root certificates"
   (`/etc/ssl/certs/ca-certificates.crt` exists, `/etc/ssl/cert.pem` does not),
-  `/tmp/dumps` perms, HOSTNS extra Steam library bind, login, then shortcut
-  listing. Do not enable gamescope Settings or `PRESENT_PATH_READY`.
+  registry Permission denied after the uid drop, HOSTNS extra Steam library
+  bind, login, then shortcut listing. Do not enable gamescope Settings or
+  `PRESENT_PATH_READY`.
 
 ## Things that cost time, so they are worth remembering
 

@@ -14,9 +14,11 @@ import com.winlator.xserver.extensions.Extension;
 import com.winlator.xserver.extensions.GenericEventExtension;
 import com.winlator.xserver.extensions.MITSHMExtension;
 import com.winlator.xserver.extensions.PresentExtension;
+import com.winlator.xserver.extensions.RandRExtension;
 import com.winlator.xserver.extensions.SyncExtension;
 import com.winlator.xserver.extensions.XFixesExtension;
 import com.winlator.xserver.extensions.XInput2Extension;
+import com.winlator.xserver.extensions.XkbExtension;
 
 import java.nio.charset.Charset;
 import java.util.EnumMap;
@@ -429,6 +431,12 @@ public class XServer {
         // libxcb kills the connection outright rather than send a request for an extension the
         // server disclaims, so this has to be here for MIT-SHM to be usable at all.
         registerExtension(new XFixesExtension(),    nextEventId, nextErrorId);
+        // Steam, SDL, and GTK query RANDR for the current mode. Missing RANDR is
+        // the stall after SteamRT starts on Android X.
+        registerExtension(new RandRExtension(this), nextEventId, nextErrorId);
+        // libxcb closes the connection if a client asks for XKEYBOARD and we
+        // say it is missing. Weston then reports MIT-SHM as unavailable.
+        registerExtension(new XkbExtension(), nextEventId, nextErrorId);
         if (supportsXInput2(runningFromGlibc)) {
             // libXi refuses XI2 unless Generic Event Extension is advertised.
             // Hover can still move through core events, but a client that selected

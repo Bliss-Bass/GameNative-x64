@@ -57,6 +57,14 @@ object LinuxRootfs {
     private const val XTRADEB_SOURCE_HOST = "ppa.launchpadcontent.net/xtradeb/apps"
     private const val GOOGLE_SOURCE_HOST = "dl.google.com/linux/chrome"
 
+    // Ubuntu 24.04 dropped gamescope. This PPA is the noble backport DroidDeck's
+    // newer Ubuntu runtime already ships as a distro package.
+    private const val GAMESCOPE_KEY_URL =
+        "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x5315A22AD3FC00E6A71E5FEBC397756A71DAE7D4"
+    private const val GAMESCOPE_KEY_PATH = "etc/apt/keyrings/3v1n0-gamescope.asc"
+    private const val GAMESCOPE_SOURCES_PATH = "etc/apt/sources.list.d/3v1n0-ubuntu-gamescope-noble.sources"
+    private const val GAMESCOPE_PIN_PATH = "etc/apt/preferences.d/gamenative-gamescope"
+    private const val GAMESCOPE_SOURCE_HOST = "ppa.launchpadcontent.net/3v1n0/gamescope"
     private const val GOOGLE_KEY_URL = "https://dl.google.com/linux/linux_signing_key.pub"
     private const val GOOGLE_KEY_PATH = "etc/apt/keyrings/google-chrome.asc"
     // The name Chrome's own postinst writes, so it replaces this file instead of adding a
@@ -285,6 +293,60 @@ object LinuxRootfs {
                 installDisplaySession(context, rootfs, onProgress)
             }
         }
+
+    /**
+     * Installs the Steam UI host libraries DroidDeck already ships in its Ubuntu
+     * runtime. Existing graphical sessions pick them up without a rootfs reinstall.
+     */
+    suspend fun ensureSteamUiRuntime(
+        context: Context,
+        onProgress: (Progress) -> Unit = {},
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        sessionSetupLock.withLock {
+            runCatching { ensureSteamUiRuntimeLocked(context, onProgress) }
+        }
+    }
+
+    private fun ensureSteamUiRuntimeLocked(context: Context, onProgress: (Progress) -> Unit) {
+        if (!isInstalled(context)) throw IOException("The Linux userland is not installed")
+        val rootfs = rootfsDir(context)
+        LinuxSteamSession.installPvHelper(rootfs)
+        if (LinuxSteamSession.hasRuntime(rootfs)) return
+
+        Timber.i("[LinuxRootfs]: installing Steam UI runtime packages")
+        ensureGamescopeSource(rootfs, onProgress)
+        onProgress(Progress("Fetching package lists", -1f))
+        val update = LinuxProgramLauncher.runWithOutput(
+            context,
+            "apt-get update",
+            extraEnv = APT_ENV,
+            timeoutSeconds = 600,
+        )
+        Timber.i("[LinuxRootfs]: steam ui apt-get update:\n%s", update.takeLast(2000))
+
+        LinuxProgramLauncher.runWithOutput(
+            context,
+            "dpkg --configure -a",
+            extraEnv = APT_ENV,
+            timeoutSeconds = 600,
+        )
+
+        onProgress(Progress("Installing Steam UI libraries", -1f))
+        val install = LinuxProgramLauncher.runWithOutput(
+            context,
+            "apt-get install -y -o Dpkg::Use-Pty=0 " +
+                LinuxSteamSession.RUNTIME_PACKAGES.joinToString(" "),
+            extraEnv = APT_ENV,
+            timeoutSeconds = 1800,
+        )
+        Timber.i("[LinuxRootfs]: steam ui apt-get install:\n%s", install.takeLast(4000))
+        LinuxProgramLauncher.runWithOutput(context, "apt-get clean", extraEnv = APT_ENV, timeoutSeconds = 120)
+
+        val missing = LinuxSteamSession.RUNTIME_MARKERS.filterNot { File(rootfs, it).exists() }
+        if (missing.isNotEmpty()) {
+            throw IOException("Steam UI runtime install incomplete, missing: ${missing.joinToString()}")
+        }
+    }
 
     /**
      * Removes the userland, and everything published from it.
@@ -561,6 +623,52 @@ object LinuxRootfs {
             Timber.w(it, "[LinuxRootfs]: could not add apt source %s", sourcesPath)
             SourceState.FAILED
         }
+    }
+
+    /**
+     * Noble has no gamescope package. Add the 24.04 backport and pin only the
+     * libraries wlroots/gamescope need newer than the distro.
+     */
+    private fun ensureGamescopeSource(rootfs: File, onProgress: (Progress) -> Unit) {
+        writeGamescopePin(rootfs)
+        val added = ensureAptSource(
+            rootfs,
+            existing = GAMESCOPE_SOURCE_HOST,
+            sourcesPath = GAMESCOPE_SOURCES_PATH,
+            keyPath = GAMESCOPE_KEY_PATH,
+            keyUrl = GAMESCOPE_KEY_URL,
+            sources = """
+                Types: deb
+                URIs: https://ppa.launchpadcontent.net/3v1n0/gamescope/ubuntu/
+                Suites: noble
+                Components: main
+                Signed-By: /$GAMESCOPE_KEY_PATH
+                """.trimIndent() + "\n",
+        )
+        if (added == SourceState.FAILED) {
+            throw IOException("Could not add the Ubuntu 24.04 gamescope package source")
+        }
+        if (added == SourceState.ADDED) {
+            onProgress(Progress("Fetching gamescope package lists", -1f))
+        }
+    }
+
+    /**
+     * Keep the gamescope PPA below Ubuntu except for the packages noble either
+     * dropped or ships too old for wlroots 0.18/0.19.
+     */
+    internal fun writeGamescopePin(rootfs: File) {
+        File(rootfs, GAMESCOPE_PIN_PATH).apply { parentFile?.mkdirs() }.writeText(
+            """
+            Package: *
+            Pin: release o=LP-PPA-3v1n0-gamescope
+            Pin-Priority: 100
+
+            Package: gamescope libwlroots-0.18 libwlroots-0.19 libpixman-1-0 libopenvr-api2 libliftoff0 libxcb-errors0 libwayland-client0 libwayland-server0 libwayland-cursor0 libwayland-egl1 libwayland-bin
+            Pin: release o=LP-PPA-3v1n0-gamescope
+            Pin-Priority: 600
+            """.trimIndent() + "\n",
+        )
     }
 
     /**

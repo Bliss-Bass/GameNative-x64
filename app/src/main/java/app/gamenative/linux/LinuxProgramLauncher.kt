@@ -108,7 +108,7 @@ object LinuxProgramLauncher {
         // env rather than exec'ing the program directly: PRoot passes the host environment
         // through, and the guest needs a glibc-shaped one.
         argv += "/usr/bin/env"
-        argv += guestEnv(context, displaySocketDir != null, extraEnv).map { (key, value) -> "$key=$value" }
+        argv += guestEnv(context, displaySocketDir != null, extraEnv, rootfs).map { (key, value) -> "$key=$value" }
         argv += guestArgv
         return argv
     }
@@ -117,6 +117,7 @@ object LinuxProgramLauncher {
         context: Context,
         hasDisplay: Boolean,
         extraEnv: Map<String, String>,
+        rootfs: File,
     ): Map<String, String> =
         buildMap {
             put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
@@ -133,6 +134,7 @@ object LinuxProgramLauncher {
             if (hasDisplay) {
                 put("DISPLAY", ":0")
                 putAll(mesaEnv())
+                if (LinuxGuestSysvshm.available(rootfs)) putAll(LinuxGuestSysvshm.env())
             }
             // Firefox (and Chromium-family browsers) spawn content processes behind a Linux
             // user-namespace / seccomp sandbox. Under PRoot those helpers SIGSEGV immediately,
@@ -258,6 +260,7 @@ object LinuxProgramLauncher {
         extraBinds: List<String> = emptyList(),
         rootfs: File = LinuxRootfs.rootfsDir(context),
     ): Process? {
+        val extraEnv = extraEnv + LinuxSessionDebug.launchEnv()
         val steamUi = LinuxSteamSession.isUiSession(argv, null)
         val hostnsAvailable = LinuxBackend.isHostnsAvailable()
         val useHostns = LinuxBackend.current(context) == LinuxBackend.HOSTNS ||
@@ -266,10 +269,11 @@ object LinuxProgramLauncher {
             // Steam's runtime check needs real user namespaces. Keep root on HOSTNS
             // so bwrap can create them; the unprivileged guest login cannot.
             val keepRoot = steamUi
-            Timber.i("[LinuxProgramLauncher]: start hostns %s keepRoot=%s", argv, keepRoot)
+            val launchArgv = if (steamUi) LinuxSteamSession.wrapUiLaunch(argv) else argv
+            Timber.i("[LinuxProgramLauncher]: start hostns %s keepRoot=%s", launchArgv, keepRoot)
             return HostnsLauncher.start(
                 context = context,
-                argv = argv,
+                argv = launchArgv,
                 tag = tag,
                 cwd = cwd,
                 extraEnv = extraEnv,

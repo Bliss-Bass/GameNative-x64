@@ -15,6 +15,7 @@ import com.winlator.xserver.events.Expose;
 import com.winlator.xserver.events.FocusChange;
 import com.winlator.xserver.events.FocusIn;
 import com.winlator.xserver.events.FocusOut;
+import com.winlator.xserver.events.KeymapNotify;
 import com.winlator.xserver.events.MapNotify;
 import com.winlator.xserver.events.MapRequest;
 import com.winlator.xserver.events.ResizeRequest;
@@ -187,6 +188,8 @@ public class WindowManager extends XResourceManager {
             target.sendEvent(
                     Event.FOCUS_CHANGE,
                     new FocusIn(target, FocusChange.Detail.NONLINEAR, FocusChange.Mode.NORMAL));
+            // Weston asserts the next event after FocusIn is KeymapNotify.
+            target.sendEvent(Event.KEYMAP_STATE, new KeymapNotify());
         }
         Window ancestor = target.getParent();
         while (ancestor != null && ancestor != rootWindow) {
@@ -194,6 +197,7 @@ public class WindowManager extends XResourceManager {
                 ancestor.sendEvent(
                         Event.FOCUS_CHANGE,
                         new FocusIn(ancestor, FocusChange.Detail.NONLINEAR_VIRTUAL, FocusChange.Mode.NORMAL));
+                ancestor.sendEvent(Event.KEYMAP_STATE, new KeymapNotify());
             }
             ancestor = ancestor.getParent();
         }
@@ -399,7 +403,8 @@ public class WindowManager extends XResourceManager {
                 && parent == rootWindow
                 && !overrideRedirect
                 && window.isInputOutput()
-                && width >= 200 && height >= 150) {
+                && width >= 200 && height >= 150
+                && !keepAppDialogSize(window)) {
             short fillW = rootWindow.getWidth();
             short fillH = rootWindow.getHeight();
             if (width != fillW || height != fillH || x != 0 || y != 0) {
@@ -542,6 +547,25 @@ public class WindowManager extends XResourceManager {
             parent.sendEvent(Event.SUBSTRUCTURE_NOTIFY, new ConfigureNotify(parent, window, previousSibling, x, y, width, height, (short) 0, overrideRedirect));
         }
         window.sendEvent(new Expose(window));
+    }
+
+    /**
+     * APP fill-lock stretches sizable top-levels to the screen. Steam's update UI
+     * and fatal dialog are 480x176 transients; stretching them leaves a white
+     * fullscreen until a tap expose, and bootstrap sits on the symlink line.
+     */
+    static boolean keepAppDialogSize(Window window) {
+        if (window.getProperty(Atom.getId("WM_TRANSIENT_FOR")) != null) return true;
+        Property types = window.getProperty(Atom.getId("_NET_WM_WINDOW_TYPE"));
+        if (types == null || types.data == null) return false;
+        int dialog = Atom.getId("_NET_WM_WINDOW_TYPE_DIALOG");
+        int splash = Atom.getId("_NET_WM_WINDOW_TYPE_SPLASH");
+        int count = types.data.capacity() / 4;
+        for (int i = 0; i < count; i++) {
+            int id = types.getInt(i);
+            if (id == dialog || id == splash) return true;
+        }
+        return false;
     }
 
     /**

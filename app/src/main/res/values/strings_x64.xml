@@ -132,6 +132,7 @@
     <string name="linux_display_backend_android_x_summary">Native Winlator X with DRI3. Lower latency; default for freeform Linux apps.</string>
     <string name="linux_display_backend_xtigervnc">Xtigervnc (compatibility)</string>
     <string name="linux_display_backend_xtigervnc_summary">RFB fallback if Android X misbehaves. Works well, but is not built for performance.</string>
+    <string name="linux_extra_debug_logging_description">For troubleshooting only. Logs the Linux guest console, Steam bootstrap, helper staging, and a stall if the session stays quiet. Same switch as Wine extra debug logging.</string>
     <string name="linux_session_notification_title">Linux apps</string>
     <string name="linux_session_none">No sessions running</string>
     <string name="linux_session_count">%1$d running</string>
