@@ -77,9 +77,36 @@ class LinuxAppScannerTest {
         val app = LinuxAppScanner.scan(context).single()
 
         assertEquals("Sample App", app.name)
-        assertEquals("/root/Tools/Sample\\ App.AppImage --appimage-extract-and-run", app.exec)
+        assertEquals("/root/.cache/gamenative-appimage/Sample_App.AppImage --appimage-extract-and-run", app.exec)
         assertEquals("AppImage", app.comment)
         assertTrue(File(rootfs, "root/.local/share/applications/${app.entryId}.desktop").isFile)
+    }
+
+    @Test
+    fun `lists an installed AppImage from Applications`() {
+        val image = File(rootfs, "root/Applications/GnxRunnerTest.AppImage").apply {
+            parentFile?.mkdirs()
+            writeText("elf")
+            setExecutable(true)
+        }
+        File(rootfs, "root/.local/share/applications/${LinuxAppImageLaunch.installedDesktopName(image.name)}").apply {
+            parentFile?.mkdirs()
+            writeText(
+                """
+                [Desktop Entry]
+                Type=Application
+                Name=GNX AppImage Test
+                Exec=/root/Applications/GnxRunnerTest.AppImage --appimage-extract-and-run
+                Comment=AppImage
+                """.trimIndent(),
+            )
+        }
+
+        val app = LinuxAppScanner.scan(context).single()
+
+        assertEquals("GNX AppImage Test", app.name)
+        assertEquals("/root/Applications/GnxRunnerTest.AppImage --appimage-extract-and-run", app.exec)
+        assertEquals("AppImage", app.comment)
     }
 
     @Test

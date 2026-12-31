@@ -230,6 +230,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.LinuxAppImageOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Nexus OAuth uses an external browser and returns only through this exact native redirect. -->
         <activity
             android:name=".ui.screen.auth.NexusOAuthCallbackActivity"

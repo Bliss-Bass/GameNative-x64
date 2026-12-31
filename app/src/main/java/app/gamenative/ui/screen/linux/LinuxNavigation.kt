@@ -7,6 +7,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import app.gamenative.linux.LinuxAppImageLaunch
 import app.gamenative.ui.LinuxSessionActivity
 import app.gamenative.ui.screen.PluviaScreen
 import app.gamenative.ui.screen.terminal.TerminalScreen
@@ -24,6 +25,9 @@ fun NavGraphBuilder.linuxScreens(navController: NavHostController, context: Cont
             // in-app route below remains for the bare desktop, and as the fallback if
             // the window cannot be opened at all.
             onLaunch = { app ->
+                if (LinuxAppImageLaunch.needsPrompt(app) && LinuxAppImageLaunch.promptForApp(context, app)) {
+                    return@LinuxAppsScreen
+                }
                 val opened = runCatching {
                     LinuxSessionActivity.open(context, app.launchArgv, app.entryId, app.name)
                 }.onFailure { Timber.w(it, "[PluviaMain]: no session window for %s", app.name) }

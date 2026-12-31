@@ -24,8 +24,6 @@ object LinuxFileAssociations {
     const val EXTRA_CUSTOM_GAME_FOLDER = "custom_game_folder"
     const val EXTRA_CUSTOM_GAME_EXE = "custom_game_exe"
 
-    private const val APPIMAGE_EXTRACT_FLAG = "--appimage-extract-and-run"
-
     enum class Kind {
         DEB,
         APPIMAGE,
@@ -89,17 +87,8 @@ object LinuxFileAssociations {
             Timber.w("[LinuxFileAssociations]: Ubuntu is required for AppImages")
             return false
         }
-        // Downloads copies are not executable, and shared storage often cannot take +x.
-        // Stage into the rootfs and mark the copy executable before extract-and-run.
-        val guest = stageExecutableAppImage(context, file, distroId) ?: return false
-        // Match LinuxAppScanner: backslash-escape spaces for ProcessHelper word splitting.
-        val command = guest.replace(" ", "\\ ") + " $APPIMAGE_EXTRACT_FLAG"
-        LinuxSessionActivity.open(
-            context,
-            command,
-            entryId = LinuxAppIds.qualify(distroId, "appimage-${file.nameWithoutExtension}"),
-            label = file.nameWithoutExtension.ifBlank { file.name },
-        )
+        // Debs always install. AppImages can be standalone or installed, so ask first.
+        LinuxAppImageLaunch.prompt(context, file)
         return true
     }
 

@@ -172,6 +172,13 @@ object LinuxAppScanner {
         val primary = Environment.getExternalStorageDirectory()
         for (folder in APPIMAGE_STORAGE_DIRS) {
             eachAppImage(File(primary, folder), 0) { file ->
+                // An installed copy in /root/Applications is the Linux Apps entry.
+                val installedName = LinuxAppImageLaunch.sanitize(file.name).ifBlank { file.name }
+                if (File(rootfs, "root/Applications/${file.name}").isFile ||
+                    File(rootfs, "root/Applications/$installedName").isFile
+                ) {
+                    return@eachAppImage
+                }
                 val relative = file.relativeTo(File(primary, folder)).invariantSeparatorsPath
                 val guestPath = "${LinuxStorage.GUEST_PRIMARY}/$folder/$relative"
                 addAppImage(rootfs, found, guestPath, file.name, file)
@@ -189,10 +196,20 @@ object LinuxAppScanner {
         val desktopName = "gn-appimage-${abs(guestPath.hashCode()).toString(16)}.desktop"
         val desktopGuest = "/root/.local/share/applications/$desktopName"
         // Shared storage and VIEW cache copies are not executable. Launch a rootfs copy.
-        val launchPath = LinuxFileAssociations.stageExecutableAppImage(rootfs, hostFile, fileName)
-            ?: guestPath
+        val installed = guestPath.startsWith("${LinuxAppImageLaunch.APPLICATIONS_GUEST}/")
+        val launchPath = if (installed && hostFile.canExecute()) {
+            guestPath
+        } else {
+            LinuxFileAssociations.stageExecutableAppImage(rootfs, hostFile, fileName) ?: guestPath
+        }
         val exec = "${escapeGuestWord(launchPath)} $APPIMAGE_EXTRACT_FLAG"
-        val name = fileName.substringBeforeLast('.').ifBlank { fileName }
+        val installedDesktop = if (installed) {
+            File(rootfs, "root/.local/share/applications/${LinuxAppImageLaunch.installedDesktopName(fileName)}")
+        } else {
+            null
+        }
+        val parsed = installedDesktop?.takeIf { it.isFile }?.let { runCatching { parse(it.readText(), rootfs) }.getOrNull() }
+        val name = parsed?.name ?: fileName.substringBeforeLast('.').ifBlank { fileName }
         writeAppImageDesktop(rootfs, desktopName, name, launchPath)
         found[desktopName] = LinuxApp(
             id = idFor(guestPath),
@@ -202,6 +219,7 @@ object LinuxAppScanner {
             exec = exec,
             comment = "AppImage",
             categories = listOf("AppImage"),
+            iconPath = parsed?.iconPath,
         )
     }
 

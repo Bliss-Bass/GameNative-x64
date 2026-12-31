@@ -103,6 +103,11 @@
     <string name="linux_desktop_at_boot_summary">Opens this session once after boot (via Linux Services). Off by default — a desktop keeps an X server running.</string>
     <string name="linux_file_open_deb_label">Install package</string>
     <string name="linux_file_open_failed">Could not open this file in GameNative</string>
+    <string name="appimage_launch_mode_title">How should this AppImage run?</string>
+    <string name="appimage_launch_mode_message">%1$s can be a standalone AppImage or installed into Linux Apps. Standalone runs this file directly. Install copies it into the Linux environment and adds a Linux Apps entry.</string>
+    <string name="appimage_launch_mode_standalone">Run as standalone AppImage</string>
+    <string name="appimage_launch_mode_install">Install AppImage</string>
+    <string name="appimage_launch_mode_cancel">Cancel</string>
     <string name="exe_launch_mode_title">How should this EXE run?</string>
     <string name="exe_launch_mode_message">%1$s can be a standalone program or a Windows installer. Standalone runs this file directly. Installer runs setup, then GameNative records the installed program.</string>
     <string name="exe_launch_mode_portable">Run as standalone EXE</string>

@@ -29,4 +29,22 @@ class LinuxFileAssociationsTest {
             rootfs.deleteRecursively()
         }
     }
+
+    @Test
+    fun installedAppImageLandsInApplications() {
+        val rootfs = kotlin.io.path.createTempDirectory("gn-rootfs-install").toFile()
+        val source = kotlin.io.path.createTempFile("GnxRunnerTest", ".AppImage").toFile()
+        try {
+            source.writeText("appimage")
+            val installed = LinuxAppImageLaunch.install(rootfs, source)
+            org.junit.Assert.assertEquals("/root/Applications/${source.name}", installed?.guestPath)
+            val dest = java.io.File(rootfs, "root/Applications/${source.name}")
+            org.junit.Assert.assertTrue(dest.isFile)
+            org.junit.Assert.assertTrue(dest.canExecute())
+            org.junit.Assert.assertEquals("GNX AppImage Test", LinuxAppImageLaunch.desktopName("[Desktop Entry]\nName=GNX AppImage Test\n"))
+        } finally {
+            source.delete()
+            rootfs.deleteRecursively()
+        }
+    }
 }
