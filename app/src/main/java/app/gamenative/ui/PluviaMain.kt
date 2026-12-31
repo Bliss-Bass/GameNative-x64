@@ -190,19 +190,17 @@ private var workshopUpdateDeferred: CompletableDeferred<Boolean>? = null
 /** Used to suspend preLaunchApp while the user decides whether to replace a conflicting launch option. */
 private var launchArgConflictDeferred: CompletableDeferred<Boolean>? = null
 
-<<<<<<< HEAD
 /** Used to suspend preLaunchApp while the user decides on a pending update for a real-Steam launch. */
 private var steamUpdateDeferred: CompletableDeferred<Boolean>? = null
 
 /** Valve Windows client tree (build 1788652215, 2026-09-03) + headless steam.exe for Real Steam mode; see extractSteamFiles. */
 const val REAL_STEAM_CLIENT_ARCHIVE = "steamhost-20261013.tzst"
-=======
+
 /** Portable vs installer choice for a custom-game EXE. Null means the user cancelled. */
 private var exeLaunchModeDeferred: CompletableDeferred<CustomExeLaunch.Mode?>? = null
 
 /** EXE set present before an installer run, keyed by custom-game appId. */
 private val installerExeSnapshots = mutableMapOf<String, Set<String>>()
->>>>>>> f49b76f3 (Ask whether a custom EXE is a portable program or installer.)
 
 private fun NavHostController.navigateFromLoginIfNeeded(
     targetRoute: String,
@@ -1491,7 +1489,6 @@ fun PluviaMain(
             }
         }
 
-<<<<<<< HEAD
         DialogType.STEAM_UPDATE_PROMPT -> {
             onConfirmClick = {
                 steamUpdateDeferred?.complete(true)
@@ -1501,7 +1498,9 @@ fun PluviaMain(
             }
             onDismissRequest = {
                 steamUpdateDeferred?.complete(false)
-=======
+            }
+        }
+
         DialogType.EXE_LAUNCH_MODE -> {
             onConfirmClick = {
                 setMessageDialogState(MessageDialogState(false))
@@ -1518,7 +1517,6 @@ fun PluviaMain(
             onDismissRequest = {
                 setMessageDialogState(MessageDialogState(false))
                 exeLaunchModeDeferred?.complete(null)
->>>>>>> f49b76f3 (Ask whether a custom EXE is a portable program or installer.)
             }
         }
 
