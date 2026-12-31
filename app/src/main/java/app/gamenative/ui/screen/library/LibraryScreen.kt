@@ -166,6 +166,7 @@ fun HomeLibraryScreen(
         onDownloadsClick = onDownloadsClick,
         onSourceToggle = viewModel::onSourceToggle,
         onAddCustomGameFolder = viewModel::addCustomGameFolder,
+        onAddCustomGameExe = viewModel::addCustomGameExe,
         onSortOptionChanged = viewModel::onSortOptionChanged,
         onSteamCollectionToggle = viewModel::onSteamCollectionToggle,
         onClearSteamCollections = viewModel::onClearSteamCollections,
@@ -212,6 +213,7 @@ private fun LibraryScreenContent(
     onDownloadsClick: () -> Unit = {},
     onSourceToggle: (GameSource) -> Unit,
     onAddCustomGameFolder: (String) -> Unit,
+    onAddCustomGameExe: (Uri) -> Unit = {},
     onSortOptionChanged: (SortOption) -> Unit,
     onSteamCollectionToggle: (String) -> Unit,
     onClearSteamCollections: () -> Unit,
@@ -387,7 +389,6 @@ private fun LibraryScreenContent(
 
     // Dialog state for add custom game prompt
     var showAddCustomGameDialog by remember { mutableStateOf(false) }
-    var dontShowAgain by remember { mutableStateOf(false) }
     var previousAppCount by remember { mutableIntStateOf(state.appInfoList.size) }
     var controllerBootstrapNeeded by remember { mutableStateOf(true) }
     var rootHasFocus by remember { mutableStateOf(false) }
@@ -536,14 +537,20 @@ private fun LibraryScreenContent(
         }
     }
 
+    val exePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onAddCustomGameExe(uri)
+        }
+    }
+
     // Handle opening folder picker (with dialog check)
     val onAddCustomGameClick = {
         if (BuildConfig.MODERN_ANDROID) {
             showModernImportDialog = true
-        } else if (PrefManager.showAddCustomGameDialog) {
-            showAddCustomGameDialog = true
         } else {
-            folderPicker.launchPicker()
+            showAddCustomGameDialog = true
         }
     }
 
@@ -1372,7 +1379,7 @@ private fun LibraryScreenContent(
                 title = { Text(stringResource(R.string.add_custom_game_dialog_title)) },
                 text = {
                     Column {
-                        Text(stringResource(R.string.custom_game_import_dialog_message))
+                        Text(stringResource(R.string.custom_game_add_exe_message))
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1384,6 +1391,14 @@ private fun LibraryScreenContent(
                             )
                             Text(stringResource(R.string.custom_game_import_remove_original))
                         }
+                        TextButton(
+                            onClick = {
+                                showModernImportDialog = false
+                                exePicker.launch(arrayOf("*/*"))
+                            },
+                        ) {
+                            Text(stringResource(R.string.custom_game_browse_exe))
+                        }
                     }
                 },
                 confirmButton = {
@@ -1393,7 +1408,7 @@ private fun LibraryScreenContent(
                             importLauncher.launch(null)
                         },
                     ) {
-                        Text(stringResource(R.string.continue_action))
+                        Text(stringResource(R.string.custom_game_select_folder))
                     }
                 },
                 dismissButton = {
@@ -1434,36 +1449,27 @@ private fun LibraryScreenContent(
                 text = {
                     Column {
                         Text(
-                            text = stringResource(R.string.add_custom_game_dialog_message),
+                            text = stringResource(R.string.custom_game_add_exe_message),
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                        TextButton(
+                            onClick = {
+                                showAddCustomGameDialog = false
+                                exePicker.launch(arrayOf("*/*"))
+                            },
                         ) {
-                            Checkbox(
-                                checked = dontShowAgain,
-                                onCheckedChange = { dontShowAgain = it },
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.add_custom_game_dont_show_again),
-                                modifier = Modifier.weight(1f),
-                            )
+                            Text(stringResource(R.string.custom_game_browse_exe))
                         }
                     }
                 },
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            if (dontShowAgain) {
-                                PrefManager.showAddCustomGameDialog = false
-                            }
                             showAddCustomGameDialog = false
                             folderPicker.launchPicker()
                         },
                     ) {
-                        Text(stringResource(android.R.string.ok))
+                        Text(stringResource(R.string.custom_game_select_folder))
                     }
                 },
                 dismissButton = {
@@ -1543,6 +1549,7 @@ private fun Preview_LibraryScreenContent() {
             onGoOnline = {},
             onSourceToggle = {},
             onAddCustomGameFolder = {},
+            onAddCustomGameExe = {},
             onSortOptionChanged = {},
             onSteamCollectionToggle = {},
             onClearSteamCollections = {},

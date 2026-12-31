@@ -104,11 +104,11 @@ object LinuxFileAssociations {
     }
 
     private fun openExe(context: Context, file: File): Boolean {
-        val folder = file.parentFile?.absolutePath ?: return false
+        val prepared = app.gamenative.utils.CustomExeLaunch.prepareOpenedExe(context, file) ?: return false
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_IMPORT_CUSTOM_GAME
-            putExtra(EXTRA_CUSTOM_GAME_FOLDER, folder)
-            putExtra(EXTRA_CUSTOM_GAME_EXE, file.name)
+            putExtra(EXTRA_CUSTOM_GAME_FOLDER, prepared.folder.absolutePath)
+            putExtra(EXTRA_CUSTOM_GAME_EXE, prepared.exeName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         context.startActivity(intent)

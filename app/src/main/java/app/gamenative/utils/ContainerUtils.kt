@@ -1347,8 +1347,10 @@ object ContainerUtils {
             GameSource.AMAZON -> AmazonService.getAmazonGameByAppId(gameId)?.title
             GameSource.CUSTOM_GAME -> {
                 val customAppId = "${GameSource.CUSTOM_GAME.name}_$gameId"
-                CustomGameScanner.getFolderPathFromAppId(customAppId)
-                    ?.let { File(it).name }
+                CustomGameScanner.getFolderPathFromAppId(customAppId)?.let { path ->
+                    val folder = File(path)
+                    CustomExeLaunch.displayNameOf(folder) ?: folder.name
+                }
             }
         } ?: "Unknown"
     }

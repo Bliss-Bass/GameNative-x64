@@ -1,7 +1,6 @@
 package app.gamenative.utils
 
 import android.content.Context
-import app.gamenative.utils.ContainerUtils
 import com.winlator.container.Container
 import java.io.File
 import timber.log.Timber
@@ -26,6 +25,12 @@ object CustomExeLaunch {
     data class InstallerResult(
         val executablePath: String?,
         val candidates: List<String>,
+        val displayName: String? = null,
+    )
+
+    data class PreparedExe(
+        val folder: File,
+        val exeName: String,
     )
 
     fun modeOf(folder: File): Mode? = Mode.fromStored(GameMetadataManager.read(folder)?.exeMode)
@@ -38,6 +43,44 @@ object CustomExeLaunch {
         if (name.isEmpty()) return
         val appId = GameMetadataManager.getAppId(folder) ?: return
         GameMetadataManager.update(folder, appId = appId, openedExe = name)
+    }
+
+    fun displayNameOf(folder: File): String? =
+        GameMetadataManager.read(folder)?.displayName?.takeIf { it.isNotBlank() }
+
+    /**
+     * Place an Android-opened EXE in a library folder. A lone installer sitting in
+     * Downloads should not import the whole Download directory as the game.
+     */
+    fun prepareOpenedExe(context: Context, source: File): PreparedExe? {
+        if (!source.isFile) return null
+        val parent = source.parentFile ?: return null
+        val folder = if (shouldIsolateOpenedExe(parent, source)) {
+            dedicatedFolder(context, source).also { destDir ->
+                destDir.mkdirs()
+                val dest = File(destDir, source.name)
+                if (dest.canonicalFile != source.canonicalFile) {
+                    source.copyTo(dest, overwrite = true)
+                }
+            }
+        } else {
+            parent
+        }
+        return PreparedExe(folder, source.name)
+    }
+
+    fun hostFileForLaunchExe(container: Container, folder: File, exePath: String): File? {
+        if (exePath.isBlank()) return null
+        if (ContainerUtils.isAbsoluteWindowsPath(exePath)) {
+            val drive = exePath.substring(0, 1).uppercase()
+            val rest = exePath.substring(2).trimStart('\\', '/').replace('\\', '/')
+            return when (drive) {
+                "C" -> File(container.rootDir, ".wine/drive_c/$rest")
+                "A" -> File(folder, rest)
+                else -> null
+            }?.takeIf { it.isFile }
+        }
+        return File(folder, exePath.replace('/', File.separatorChar)).takeIf { it.isFile }
     }
 
     fun setMode(folder: File, mode: Mode) {
@@ -100,13 +143,13 @@ object CustomExeLaunch {
             container.executablePath = chosen
             container.saveData()
             Timber.i("[CustomExeLaunch]: installer finished, launch exe now %s", chosen)
-            return InstallerResult(chosen, pool)
+            return InstallerResult(chosen, pool, displayNameForWindowsPath(chosen))
         }
         if (chosen != null && pool.size > 1) {
             container.executablePath = chosen
             container.saveData()
             Timber.i("[CustomExeLaunch]: installer finished, picked %s from %s", chosen, pool)
-            return InstallerResult(chosen, pool)
+            return InstallerResult(chosen, pool, displayNameForWindowsPath(chosen))
         }
         return InstallerResult(null, pool)
     }
@@ -119,9 +162,49 @@ object CustomExeLaunch {
         val container = ContainerUtils.getOrCreateContainer(context, appId)
         val current = container.executablePath
         if (ContainerUtils.isAbsoluteWindowsPath(current) && current.startsWith("C:", ignoreCase = true)) {
+            if (displayNameOf(folder).isNullOrBlank()) {
+                applyInstalledIdentity(folder, container, current)
+            }
             return null
         }
-        return finishInstaller(container, before ?: emptySet())
+        val result = finishInstaller(container, before ?: emptySet())
+        result.executablePath?.let { chosen ->
+            applyInstalledIdentity(folder, container, chosen, result.displayName)
+        }
+        return result
+    }
+
+    fun applyInstalledIdentity(
+        folder: File,
+        container: Container,
+        windowsPath: String,
+        displayName: String? = displayNameForWindowsPath(windowsPath),
+    ) {
+        val appId = GameMetadataManager.getAppId(folder) ?: return
+        val name = displayName?.takeIf { it.isNotBlank() } ?: return
+        GameMetadataManager.update(folder, appId = appId, displayName = name)
+        val host = hostFileForLaunchExe(container, folder, windowsPath) ?: return
+        val outIco = File(folder, "installed.extracted.ico")
+        runCatching { ExeIconExtractor.tryExtractMainIcon(host, outIco) }
+        CustomGameScanner.invalidateCache()
+    }
+
+    internal fun displayNameForWindowsPath(windowsPath: String): String {
+        val fileName = windowsPath.substringAfterLast('/').substringAfterLast('\\')
+        return fileName.substringBeforeLast('.').ifBlank { fileName }
+    }
+
+    internal fun shouldIsolateOpenedExe(parent: File, exe: File): Boolean {
+        if (parent.name.equals("linux-open", ignoreCase = true)) return true
+        val dropNames = setOf("download", "downloads", "documents")
+        return parent.name.lowercase() in dropNames
+    }
+
+    private fun dedicatedFolder(context: Context, source: File): File {
+        val stem = source.nameWithoutExtension.ifBlank { "exe" }
+            .replace(Regex("[^A-Za-z0-9._-]+"), "_")
+        val root = File(CustomGameScanner.importRootPath).apply { mkdirs() }
+        return File(root, stem)
     }
 
     internal fun isGameCandidate(path: String, installerName: String): Boolean {

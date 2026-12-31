@@ -2293,10 +2293,17 @@ fun PluviaMain(
                                     withContext(Dispatchers.IO) {
                                         CustomExeLaunch.finishInstallerIfNeeded(context, finishedAppId, snapshot)
                                     }?.let { result ->
-                                        val message = result.executablePath?.let {
+                                        val message = result.displayName?.let {
+                                            context.getString(R.string.exe_installer_found, it)
+                                        } ?: result.executablePath?.let {
                                             context.getString(R.string.exe_installer_found, it)
                                         } ?: context.getString(R.string.exe_installer_not_found)
                                         SnackbarManager.show(message)
+                                        CustomGameScanner.getFolderPathFromAppId(finishedAppId)?.let { folder ->
+                                            PluviaApp.events.emit(
+                                                AndroidEvent.ImportCustomGameFolder(folder, null),
+                                            )
+                                        }
                                     }
                                     if (MainActivity.wasLaunchedViaExternalIntent) {
                                         Timber.d("[IntentLaunch]: Finishing activity to return to external launcher")

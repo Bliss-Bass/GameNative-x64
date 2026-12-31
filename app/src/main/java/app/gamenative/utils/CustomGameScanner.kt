@@ -221,6 +221,8 @@ object CustomGameScanner {
             return steamGridLogo.absolutePath
         }
 
+        File(folder, "installed.extracted.ico").takeIf { it.isFile }?.let { return it.absolutePath }
+
         // 2) Try extracting from the selected container executable
         try {
             val cm = ContainerManager(context)
@@ -228,7 +230,8 @@ object CustomGameScanner {
                 val container = cm.getContainerById(appId)
                 val relExe = container.executablePath
                 if (!relExe.isNullOrEmpty()) {
-                    val exeFile = File(folder, relExe.replace('/', File.separatorChar))
+                    val exeFile = CustomExeLaunch.hostFileForLaunchExe(container, folder, relExe)
+                        ?: File(folder, relExe.replace('/', File.separatorChar))
                     if (exeFile.exists()) {
                         val outIco = File(exeFile.parentFile, exeFile.nameWithoutExtension + ".extracted.ico")
                         val useCached = outIco.exists() && outIco.lastModified() >= exeFile.lastModified()
@@ -578,8 +581,14 @@ object CustomGameScanner {
         for (folderPath in candidateFolders()) {
             // Filter by query if provided
             if (q.isNotEmpty()) {
-                val folderName = File(folderPath).name
-                if (!folderName.contains(q, ignoreCase = true)) continue
+                val folder = File(folderPath)
+                val folderName = folder.name
+                val displayName = app.gamenative.utils.GameMetadataManager.read(folder)?.displayName.orEmpty()
+                if (!folderName.contains(q, ignoreCase = true) &&
+                    !displayName.contains(q, ignoreCase = true)
+                ) {
+                    continue
+                }
             }
 
             val item = createLibraryItemFromFolder(folderPath)
@@ -741,10 +750,13 @@ object CustomGameScanner {
 
         handleCustomGameDetection(folder, appId, idPart)
 
+        val displayName = GameMetadataManager.read(folder)?.displayName?.takeIf { it.isNotBlank() }
+            ?: folder.name
+
         return LibraryItem(
             index = 0,
             appId = appId,
-            name = folder.name,
+            name = displayName,
             iconHash = "",
             isShared = false,
             gameSource = GameSource.CUSTOM_GAME,

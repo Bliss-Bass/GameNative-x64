@@ -56,6 +56,7 @@ import app.gamenative.ui.enums.LibraryTab.Companion.next
 import app.gamenative.ui.enums.LibraryTab.Companion.previous
 import app.gamenative.ui.enums.SortOption
 import app.gamenative.ui.util.SnackbarManager
+import app.gamenative.linux.LinuxFileAssociations
 import app.gamenative.utils.CustomGameImporter
 import app.gamenative.utils.CustomExeLaunch
 import app.gamenative.utils.CustomGameScanner
@@ -745,6 +746,27 @@ class LibraryViewModel @Inject constructor(
 
             CustomGameScanner.invalidateCache()
             onFilterApps(paginationCurrentPage)
+            // Opening an EXE from Android is a run request: Play so the installer /
+            // standalone dialog appears immediately, instead of waiting in the library.
+            if (!exeName.isNullOrBlank()) {
+                PluviaApp.events.emit(AndroidEvent.ExternalGameLaunch(libraryItem.appId))
+            }
+        }
+    }
+
+    fun addCustomGameExe(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolved = LinuxFileAssociations.resolveToFile(context, uri)
+            if (resolved == null || !resolved.name.endsWith(".exe", ignoreCase = true)) {
+                SnackbarManager.show(context.getString(R.string.custom_game_exe_pick_failed))
+                return@launch
+            }
+            val prepared = CustomExeLaunch.prepareOpenedExe(context, resolved)
+            if (prepared == null) {
+                SnackbarManager.show(context.getString(R.string.custom_game_exe_pick_failed))
+                return@launch
+            }
+            addCustomGameFolder(prepared.folder.absolutePath, prepared.exeName)
         }
     }
 

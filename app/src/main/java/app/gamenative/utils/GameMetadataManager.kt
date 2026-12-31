@@ -14,6 +14,7 @@ data class GameMetadata(
     val releaseDate: Long? = null,
     val exeMode: String? = null,
     val openedExe: String? = null,
+    val displayName: String? = null,
 )
 
 /**
@@ -62,6 +63,7 @@ object GameMetadataManager {
                 val releaseDate = json.optLong("releaseDate", -1).takeIf { it > 0 }
                 val exeMode = json.optString("exeMode").takeIf { it.isNotBlank() }
                 val openedExe = json.optString("openedExe").takeIf { it.isNotBlank() }
+                val displayName = json.optString("displayName").takeIf { it.isNotBlank() }
                 
                 GameMetadata(
                     appId = appId,
@@ -69,6 +71,7 @@ object GameMetadataManager {
                     releaseDate = releaseDate,
                     exeMode = exeMode,
                     openedExe = openedExe,
+                    displayName = displayName,
                 )
             } catch (e: Exception) {
                 // If not JSON, try parsing as plain integer (legacy format)
@@ -103,6 +106,7 @@ object GameMetadataManager {
                     releaseDate = metadata.releaseDate ?: existingMetadata.releaseDate,
                     exeMode = metadata.exeMode ?: existingMetadata.exeMode,
                     openedExe = metadata.openedExe ?: existingMetadata.openedExe,
+                    displayName = metadata.displayName ?: existingMetadata.displayName,
                 )
             } ?: metadata
             
@@ -119,6 +123,9 @@ object GameMetadataManager {
                 }
                 if (!merged.openedExe.isNullOrBlank()) {
                     put("openedExe", merged.openedExe)
+                }
+                if (!merged.displayName.isNullOrBlank()) {
+                    put("displayName", merged.displayName)
                 }
             }
             
@@ -141,6 +148,7 @@ object GameMetadataManager {
         releaseDate: Long? = null,
         exeMode: String? = null,
         openedExe: String? = null,
+        displayName: String? = null,
     ) {
         val existing = read(folder)
         val finalAppId = appId ?: existing?.appId
@@ -157,6 +165,7 @@ object GameMetadataManager {
                 releaseDate = releaseDate ?: existing?.releaseDate,
                 exeMode = exeMode ?: existing?.exeMode,
                 openedExe = openedExe ?: existing?.openedExe,
+                displayName = displayName ?: existing?.displayName,
             )
         }
         write(folder, updated)

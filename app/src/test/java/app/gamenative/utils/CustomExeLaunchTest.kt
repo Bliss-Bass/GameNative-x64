@@ -17,11 +17,13 @@ class CustomExeLaunchTest {
             GameMetadataManager.write(folder, GameMetadata(appId = 42))
             CustomExeLaunch.rememberOpenedExe(folder, "GnxRunnerTest.exe")
             CustomExeLaunch.setMode(folder, CustomExeLaunch.Mode.PORTABLE)
+            GameMetadataManager.update(folder, appId = 42, displayName = "GnxInstalled")
 
             val metadata = GameMetadataManager.read(folder)
             assertEquals(42, metadata?.appId)
             assertEquals("portable", metadata?.exeMode)
             assertEquals("GnxRunnerTest.exe", metadata?.openedExe)
+            assertEquals("GnxInstalled", metadata?.displayName)
             assertEquals(CustomExeLaunch.Mode.PORTABLE, CustomExeLaunch.modeOf(folder))
         } finally {
             folder.deleteRecursively()
@@ -45,6 +47,30 @@ class CustomExeLaunchTest {
             assertNull(CustomExeLaunch.openedExe(folder))
         } finally {
             folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloadExesAreIsolatedFromTheDropFolder() {
+        val root = createTempDirectory("gn-iso").toFile()
+        val downloads = File(root, "Downloads").apply { mkdirs() }
+        val exe = File(downloads, "GnxInstallTest.exe").apply { writeText("exe") }
+        try {
+            assertTrue(CustomExeLaunch.shouldIsolateOpenedExe(downloads, exe))
+            assertEquals("GnxInstalled", CustomExeLaunch.displayNameForWindowsPath("C:\\Program Files\\GnxInstalled\\GnxInstalled.exe"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun gameFolderExesStayWithTheirFolder() {
+        val game = createTempDirectory("MyGame").toFile()
+        val exe = File(game, "Play.exe").apply { writeText("exe") }
+        try {
+            assertFalse(CustomExeLaunch.shouldIsolateOpenedExe(game, exe))
+        } finally {
+            game.deleteRecursively()
         }
     }
 }
