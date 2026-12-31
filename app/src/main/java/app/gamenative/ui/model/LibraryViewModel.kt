@@ -57,6 +57,7 @@ import app.gamenative.ui.enums.LibraryTab.Companion.previous
 import app.gamenative.ui.enums.SortOption
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.CustomGameImporter
+import app.gamenative.utils.CustomExeLaunch
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.data.RecommendationRepository
 import app.gamenative.data.RecommendedGame
@@ -114,7 +115,7 @@ class LibraryViewModel @Inject constructor(
     var listState: LazyGridState by mutableStateOf(LazyGridState(0, 0))
 
     private val onImportCustomGameFolder: (AndroidEvent.ImportCustomGameFolder) -> Unit = {
-        addCustomGameFolder(it.path)
+        addCustomGameFolder(it.path, it.exeName)
     }
 
     private val onInstallStatusChanged: (AndroidEvent.LibraryInstallStatusChanged) -> Unit = {
@@ -388,7 +389,9 @@ class LibraryViewModel @Inject constructor(
         PluviaApp.events.on<AndroidEvent.LibraryTabsChanged, Unit>(onLibraryTabsChanged)
         PluviaApp.events.on<AndroidEvent.ImportCustomGameFolder, Unit>(onImportCustomGameFolder)
 
-        MainActivity.consumePendingCustomGameFolder()?.let { addCustomGameFolder(it) }
+        MainActivity.consumePendingCustomGameFolder()?.let { folder ->
+            addCustomGameFolder(folder, MainActivity.consumePendingCustomGameExe())
+        }
 
         refreshRecommendationHero()
     }
@@ -724,7 +727,7 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun addCustomGameFolder(path: String) {
+    fun addCustomGameFolder(path: String, exeName: String? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             val normalizedPath = File(path).absolutePath
             val libraryItem = CustomGameScanner.createLibraryItemFromFolder(normalizedPath)
@@ -732,6 +735,7 @@ class LibraryViewModel @Inject constructor(
                 Timber.tag("LibraryViewModel").w("Selected folder is not a valid custom game: $normalizedPath")
                 return@launch
             }
+            CustomExeLaunch.rememberOpenedExe(File(normalizedPath), exeName)
 
             val manualFolders = PrefManager.customGameManualFolders.toMutableSet()
             if (!manualFolders.contains(normalizedPath)) {

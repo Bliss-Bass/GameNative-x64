@@ -11,7 +11,9 @@ import org.json.JSONObject
 data class GameMetadata(
     val appId: Int,
     val steamgriddbFetched: Boolean = false,
-    val releaseDate: Long? = null
+    val releaseDate: Long? = null,
+    val exeMode: String? = null,
+    val openedExe: String? = null,
 )
 
 /**
@@ -58,11 +60,15 @@ object GameMetadataManager {
                 
                 val steamgriddbFetched = json.optBoolean("steamgriddbFetched", false)
                 val releaseDate = json.optLong("releaseDate", -1).takeIf { it > 0 }
+                val exeMode = json.optString("exeMode").takeIf { it.isNotBlank() }
+                val openedExe = json.optString("openedExe").takeIf { it.isNotBlank() }
                 
                 GameMetadata(
                     appId = appId,
                     steamgriddbFetched = steamgriddbFetched,
-                    releaseDate = releaseDate
+                    releaseDate = releaseDate,
+                    exeMode = exeMode,
+                    openedExe = openedExe,
                 )
             } catch (e: Exception) {
                 // If not JSON, try parsing as plain integer (legacy format)
@@ -94,7 +100,9 @@ object GameMetadataManager {
                 GameMetadata(
                     appId = metadata.appId, // appId always takes precedence
                     steamgriddbFetched = metadata.steamgriddbFetched || existingMetadata.steamgriddbFetched,
-                    releaseDate = metadata.releaseDate ?: existingMetadata.releaseDate
+                    releaseDate = metadata.releaseDate ?: existingMetadata.releaseDate,
+                    exeMode = metadata.exeMode ?: existingMetadata.exeMode,
+                    openedExe = metadata.openedExe ?: existingMetadata.openedExe,
                 )
             } ?: metadata
             
@@ -105,6 +113,12 @@ object GameMetadataManager {
                 }
                 if (merged.releaseDate != null) {
                     put("releaseDate", merged.releaseDate)
+                }
+                if (!merged.exeMode.isNullOrBlank()) {
+                    put("exeMode", merged.exeMode)
+                }
+                if (!merged.openedExe.isNullOrBlank()) {
+                    put("openedExe", merged.openedExe)
                 }
             }
             
@@ -120,7 +134,14 @@ object GameMetadataManager {
      * If appId is not provided and no existing metadata exists, the update will fail.
      * For new metadata, use write() instead.
      */
-    fun update(folder: File, appId: Int? = null, steamgriddbFetched: Boolean? = null, releaseDate: Long? = null) {
+    fun update(
+        folder: File,
+        appId: Int? = null,
+        steamgriddbFetched: Boolean? = null,
+        releaseDate: Long? = null,
+        exeMode: String? = null,
+        openedExe: String? = null,
+    ) {
         val existing = read(folder)
         val finalAppId = appId ?: existing?.appId
         if (finalAppId == null) {
@@ -133,7 +154,9 @@ object GameMetadataManager {
         ).let { base ->
             base.copy(
                 steamgriddbFetched = steamgriddbFetched ?: existing?.steamgriddbFetched ?: false,
-                releaseDate = releaseDate ?: existing?.releaseDate
+                releaseDate = releaseDate ?: existing?.releaseDate,
+                exeMode = exeMode ?: existing?.exeMode,
+                openedExe = openedExe ?: existing?.openedExe,
             )
         }
         write(folder, updated)

@@ -37,6 +37,7 @@ enum class DialogType(val icon: ImageVector? = null) {
     SAVE_CONTAINER_CONFIG,
     APP_UPDATE,
     EXECUTABLE_NOT_FOUND,
+    EXE_LAUNCH_MODE,
     WORKSHOP_UPDATE_PROMPT,
     LAUNCH_ARG_CONFLICT,
     STEAM_UPDATE_PROMPT,

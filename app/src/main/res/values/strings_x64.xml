@@ -103,6 +103,13 @@
     <string name="linux_desktop_at_boot_summary">Opens this session once after boot (via Linux Services). Off by default — a desktop keeps an X server running.</string>
     <string name="linux_file_open_deb_label">Install package</string>
     <string name="linux_file_open_failed">Could not open this file in GameNative</string>
+    <string name="exe_launch_mode_title">How should this EXE run?</string>
+    <string name="exe_launch_mode_message">%1$s can be a portable program or a Windows installer. Portable runs this file directly. Installer runs setup, then GameNative looks for the installed program.</string>
+    <string name="exe_launch_mode_portable">Run as portable EXE</string>
+    <string name="exe_launch_mode_installer">Run as installer</string>
+    <string name="exe_launch_mode_cancel">Cancel</string>
+    <string name="exe_installer_found">Installed program: %1$s</string>
+    <string name="exe_installer_not_found">The installer finished, but no installed program was found. Pick the game executable in container settings.</string>
     <string name="linux_open_with_browser_label">Linux Browser</string>
     <string name="linux_open_with_label">Open in Linux</string>
     <string name="linux_vt_section">Virtual consoles</string>

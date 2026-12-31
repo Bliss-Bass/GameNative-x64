@@ -142,6 +142,7 @@ import app.gamenative.utils.DebugRunParamsHolder
 import app.gamenative.utils.HardwareUtils
 import app.gamenative.utils.PlatformAuthUtils
 import app.gamenative.utils.ProjectChannels
+import app.gamenative.utils.CustomExeLaunch
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.ManifestInstaller
 import app.gamenative.utils.GameFeedbackUtils
@@ -189,11 +190,19 @@ private var workshopUpdateDeferred: CompletableDeferred<Boolean>? = null
 /** Used to suspend preLaunchApp while the user decides whether to replace a conflicting launch option. */
 private var launchArgConflictDeferred: CompletableDeferred<Boolean>? = null
 
+<<<<<<< HEAD
 /** Used to suspend preLaunchApp while the user decides on a pending update for a real-Steam launch. */
 private var steamUpdateDeferred: CompletableDeferred<Boolean>? = null
 
 /** Valve Windows client tree (build 1788652215, 2026-09-03) + headless steam.exe for Real Steam mode; see extractSteamFiles. */
 const val REAL_STEAM_CLIENT_ARCHIVE = "steamhost-20261013.tzst"
+=======
+/** Portable vs installer choice for a custom-game EXE. Null means the user cancelled. */
+private var exeLaunchModeDeferred: CompletableDeferred<CustomExeLaunch.Mode?>? = null
+
+/** EXE set present before an installer run, keyed by custom-game appId. */
+private val installerExeSnapshots = mutableMapOf<String, Set<String>>()
+>>>>>>> f49b76f3 (Ask whether a custom EXE is a portable program or installer.)
 
 private fun NavHostController.navigateFromLoginIfNeeded(
     targetRoute: String,
@@ -895,8 +904,11 @@ fun PluviaMain(
 
     // TODO merge to VM?
     LaunchedEffect(msgDialogState.visible, msgDialogState.type, state.currentScreen) {
-        val launchPrompt = msgDialogState.visible && msgDialogState.type == DialogType.LAUNCH_ARG_CONFLICT
-        val nobodyWaiting = launchArgConflictDeferred == null
+        val launchPrompt = msgDialogState.visible && (
+            msgDialogState.type == DialogType.LAUNCH_ARG_CONFLICT ||
+                msgDialogState.type == DialogType.EXE_LAUNCH_MODE
+            )
+        val nobodyWaiting = launchArgConflictDeferred == null && exeLaunchModeDeferred == null
         val gameAlreadyShowing = state.currentScreen == PluviaScreen.XServer
         if (launchPrompt && (nobodyWaiting || gameAlreadyShowing)) {
             msgDialogState = MessageDialogState(false)
@@ -1479,6 +1491,7 @@ fun PluviaMain(
             }
         }
 
+<<<<<<< HEAD
         DialogType.STEAM_UPDATE_PROMPT -> {
             onConfirmClick = {
                 steamUpdateDeferred?.complete(true)
@@ -1488,6 +1501,24 @@ fun PluviaMain(
             }
             onDismissRequest = {
                 steamUpdateDeferred?.complete(false)
+=======
+        DialogType.EXE_LAUNCH_MODE -> {
+            onConfirmClick = {
+                setMessageDialogState(MessageDialogState(false))
+                exeLaunchModeDeferred?.complete(CustomExeLaunch.Mode.PORTABLE)
+            }
+            onActionClick = {
+                setMessageDialogState(MessageDialogState(false))
+                exeLaunchModeDeferred?.complete(CustomExeLaunch.Mode.INSTALLER)
+            }
+            onDismissClick = {
+                setMessageDialogState(MessageDialogState(false))
+                exeLaunchModeDeferred?.complete(null)
+            }
+            onDismissRequest = {
+                setMessageDialogState(MessageDialogState(false))
+                exeLaunchModeDeferred?.complete(null)
+>>>>>>> f49b76f3 (Ask whether a custom EXE is a portable program or installer.)
             }
         }
 
@@ -2257,6 +2288,16 @@ fun PluviaMain(
                                     ?.route
 
                                 if (currentRoute == PluviaScreen.XServer.route) {
+                                    val finishedAppId = state.launchedAppId
+                                    val snapshot = installerExeSnapshots.remove(finishedAppId)
+                                    withContext(Dispatchers.IO) {
+                                        CustomExeLaunch.finishInstallerIfNeeded(context, finishedAppId, snapshot)
+                                    }?.let { result ->
+                                        val message = result.executablePath?.let {
+                                            context.getString(R.string.exe_installer_found, it)
+                                        } ?: context.getString(R.string.exe_installer_not_found)
+                                        SnackbarManager.show(message)
+                                    }
                                     if (MainActivity.wasLaunchedViaExternalIntent) {
                                         Timber.d("[IntentLaunch]: Finishing activity to return to external launcher")
                                         MainActivity.wasLaunchedViaExternalIntent = false
@@ -2389,6 +2430,48 @@ fun preLaunchApp(
             ContainerUtils.getOrCreateContainerWithOverride(context, appId)
         } else {
             ContainerUtils.getOrCreateContainer(context, appId)
+        }
+
+        val customGameSource = ContainerUtils.extractGameSourceFromContainerId(appId)
+        if (!bootToContainer && customGameSource == GameSource.CUSTOM_GAME) {
+            val folderPath = CustomGameScanner.getFolderPathFromAppId(appId)
+            val folder = folderPath?.let { File(it) }
+            if (folder != null && folder.isDirectory && CustomExeLaunch.modeOf(folder) == null) {
+                setLoadingDialogVisible(false)
+                val exeName = CustomExeLaunch.launchExeFor(folder, container).ifBlank { folder.name }
+                val userChoice = CompletableDeferred<CustomExeLaunch.Mode?>()
+                val prompt = MessageDialogState(
+                    visible = true,
+                    type = DialogType.EXE_LAUNCH_MODE,
+                    title = context.getString(R.string.exe_launch_mode_title),
+                    message = context.getString(R.string.exe_launch_mode_message, exeName),
+                    confirmBtnText = context.getString(R.string.exe_launch_mode_portable),
+                    actionBtnText = context.getString(R.string.exe_launch_mode_installer),
+                    dismissBtnText = context.getString(R.string.exe_launch_mode_cancel),
+                )
+                withContext(Dispatchers.Main) {
+                    exeLaunchModeDeferred = userChoice
+                    setMessageDialogState(prompt)
+                }
+                val mode = userChoice.await()
+                withContext(Dispatchers.Main) {
+                    exeLaunchModeDeferred = null
+                    setMessageDialogState(MessageDialogState(false))
+                }
+                if (mode == null) {
+                    return@launch
+                }
+                when (mode) {
+                    CustomExeLaunch.Mode.PORTABLE -> CustomExeLaunch.applyPortable(folder, container)
+                    CustomExeLaunch.Mode.INSTALLER -> {
+                        CustomExeLaunch.applyInstaller(folder, container)
+                        installerExeSnapshots[appId] = CustomExeLaunch.snapshotExecutables(container)
+                    }
+                }
+                setLoadingDialogVisible(true)
+            } else if (folder != null && CustomExeLaunch.modeOf(folder) == CustomExeLaunch.Mode.INSTALLER) {
+                installerExeSnapshots[appId] = CustomExeLaunch.snapshotExecutables(container)
+            }
         }
 
         // Community configs are ARM-first. Remap before Proton / manifest downloads.

@@ -147,9 +147,13 @@ class MainActivity : ComponentActivity() {
 
         @Volatile
         private var pendingCustomGameFolder: String? = null
+        private var pendingCustomGameExe: String? = null
 
-        fun setPendingCustomGameFolder(path: String) {
-            synchronized(this) { pendingCustomGameFolder = path }
+        fun setPendingCustomGameFolder(path: String, exeName: String? = null) {
+            synchronized(this) {
+                pendingCustomGameFolder = path
+                pendingCustomGameExe = exeName
+            }
         }
 
         fun consumePendingCustomGameFolder(): String? {
@@ -157,6 +161,14 @@ class MainActivity : ComponentActivity() {
                 val path = pendingCustomGameFolder
                 pendingCustomGameFolder = null
                 return path
+            }
+        }
+
+        fun consumePendingCustomGameExe(): String? {
+            synchronized(this) {
+                val exe = pendingCustomGameExe
+                pendingCustomGameExe = null
+                return exe
             }
         }
 
@@ -447,11 +459,12 @@ class MainActivity : ComponentActivity() {
         if (LinuxIntents.handle(this, intent)) return
         if (intent.action == LinuxFileAssociations.ACTION_IMPORT_CUSTOM_GAME) {
             val folder = intent.getStringExtra(LinuxFileAssociations.EXTRA_CUSTOM_GAME_FOLDER).orEmpty()
+            val exeName = intent.getStringExtra(LinuxFileAssociations.EXTRA_CUSTOM_GAME_EXE)
             setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
             if (folder.isNotEmpty()) {
-                setPendingCustomGameFolder(folder)
+                setPendingCustomGameFolder(folder, exeName)
                 lifecycleScope.launch {
-                    PluviaApp.events.emit(AndroidEvent.ImportCustomGameFolder(folder))
+                    PluviaApp.events.emit(AndroidEvent.ImportCustomGameFolder(folder, exeName))
                 }
             }
             return
