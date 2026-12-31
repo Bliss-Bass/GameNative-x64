@@ -164,7 +164,7 @@ object LinuxAppScanner {
         for (dir in APPIMAGE_ROOTFS_DIRS) {
             eachAppImage(File(rootfs, dir), 0) { file ->
                 val guestPath = "/" + file.relativeTo(rootfs).invariantSeparatorsPath
-                addAppImage(rootfs, found, guestPath, file.name)
+                addAppImage(rootfs, found, guestPath, file.name, file)
             }
         }
         val storageGranted = runCatching { LinuxStorage.isGranted(context) }.getOrDefault(false)
@@ -174,7 +174,7 @@ object LinuxAppScanner {
             eachAppImage(File(primary, folder), 0) { file ->
                 val relative = file.relativeTo(File(primary, folder)).invariantSeparatorsPath
                 val guestPath = "${LinuxStorage.GUEST_PRIMARY}/$folder/$relative"
-                addAppImage(rootfs, found, guestPath, file.name)
+                addAppImage(rootfs, found, guestPath, file.name, file)
             }
         }
     }
@@ -184,12 +184,16 @@ object LinuxAppScanner {
         found: MutableMap<String, LinuxApp>,
         guestPath: String,
         fileName: String,
+        hostFile: File,
     ) {
         val desktopName = "gn-appimage-${abs(guestPath.hashCode()).toString(16)}.desktop"
         val desktopGuest = "/root/.local/share/applications/$desktopName"
-        val exec = "${escapeGuestWord(guestPath)} $APPIMAGE_EXTRACT_FLAG"
+        // Shared storage and VIEW cache copies are not executable. Launch a rootfs copy.
+        val launchPath = LinuxFileAssociations.stageExecutableAppImage(rootfs, hostFile, fileName)
+            ?: guestPath
+        val exec = "${escapeGuestWord(launchPath)} $APPIMAGE_EXTRACT_FLAG"
         val name = fileName.substringBeforeLast('.').ifBlank { fileName }
-        writeAppImageDesktop(rootfs, desktopName, name, guestPath)
+        writeAppImageDesktop(rootfs, desktopName, name, launchPath)
         found[desktopName] = LinuxApp(
             id = idFor(guestPath),
             entryId = desktopName.removeSuffix(".desktop"),
@@ -231,6 +235,8 @@ object LinuxAppScanner {
         for (child in children) {
             if (isSymlink(child)) continue
             if (child.isDirectory) {
+                // Staged launch copies are not extra apps.
+                if (child.name == "gamenative-open" || child.name == "gamenative-appimage") continue
                 eachAppImage(child, depth + 1, visitor)
             } else if (child.isFile && child.name.endsWith(".appimage", ignoreCase = true)) {
                 visitor(child)

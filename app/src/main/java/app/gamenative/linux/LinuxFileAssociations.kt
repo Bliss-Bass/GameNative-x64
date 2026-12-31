@@ -22,6 +22,7 @@ object LinuxFileAssociations {
 
     const val ACTION_IMPORT_CUSTOM_GAME = "app.gamenative.action.IMPORT_CUSTOM_GAME"
     const val EXTRA_CUSTOM_GAME_FOLDER = "custom_game_folder"
+    const val EXTRA_CUSTOM_GAME_EXE = "custom_game_exe"
 
     private const val APPIMAGE_EXTRACT_FLAG = "--appimage-extract-and-run"
 
@@ -69,15 +70,10 @@ object LinuxFileAssociations {
             return false
         }
         val guest = stageInGuest(context, file, distroId) ?: return false
-        val quoted = shellQuote(guest)
-        val command =
-            "xterm -e bash -lc " +
-                shellQuote(
-                    "set -e; " +
-                        "echo Installing $quoted …; " +
-                        "apt-get install -y $quoted || dpkg -i $quoted; " +
-                        "echo; read -r -p 'Press Enter to close…'",
-                )
+        val script = writeDebInstallScript(context, distroId, guest, file.name) ?: return false
+        // ProcessHelper.splitCommand does not understand shell '\'' quoting, so the
+        // install steps live in a guest script and the session only launches that file.
+        val command = "xterm -e bash $script"
         LinuxSessionActivity.open(
             context,
             command,
@@ -93,7 +89,9 @@ object LinuxFileAssociations {
             Timber.w("[LinuxFileAssociations]: Ubuntu is required for AppImages")
             return false
         }
-        val guest = stageInGuest(context, file, distroId) ?: return false
+        // Downloads copies are not executable, and shared storage often cannot take +x.
+        // Stage into the rootfs and mark the copy executable before extract-and-run.
+        val guest = stageExecutableAppImage(context, file, distroId) ?: return false
         // Match LinuxAppScanner: backslash-escape spaces for ProcessHelper word splitting.
         val command = guest.replace(" ", "\\ ") + " $APPIMAGE_EXTRACT_FLAG"
         LinuxSessionActivity.open(
@@ -110,6 +108,7 @@ object LinuxFileAssociations {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_IMPORT_CUSTOM_GAME
             putExtra(EXTRA_CUSTOM_GAME_FOLDER, folder)
+            putExtra(EXTRA_CUSTOM_GAME_EXE, file.name)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         context.startActivity(intent)
@@ -129,6 +128,58 @@ object LinuxFileAssociations {
      * Do not stage into `/root/Downloads`: that is a symlink to the Android volume bind and only
      * resolves inside PRoot, so a host-side [File.copyTo] would get ENOENT.
      */
+    /**
+     * Copy [file] into the guest AppImage cache and mark it executable.
+     * Android Download files are typically `rw-rw----`, so launching them in place fails.
+     */
+    fun stageExecutableAppImage(context: Context, file: File, distroId: String): String? {
+        val rootfs = LinuxDistros.installedRootfs(context, distroId) ?: return null
+        return stageExecutableAppImage(rootfs, file, file.name)
+    }
+
+    fun stageExecutableAppImage(rootfs: File, source: File, fileName: String): String? {
+        val destDir = File(rootfs, "root/.cache/gamenative-appimage").apply { mkdirs() }
+        val safeName = sanitize(fileName).ifBlank { "app.AppImage" }
+        val dest = File(destDir, safeName)
+        return try {
+            if (dest.canonicalFile != source.canonicalFile) {
+                source.copyTo(dest, overwrite = true)
+            }
+            dest.setReadable(true, false)
+            dest.setWritable(true, true)
+            dest.setExecutable(true, false)
+            "/root/.cache/gamenative-appimage/$safeName"
+        } catch (e: IOException) {
+            Timber.e(e, "[LinuxFileAssociations]: AppImage stage failed for %s", fileName)
+            null
+        }
+    }
+
+    fun writeDebInstallScript(context: Context, distroId: String, guestDeb: String, fileName: String): String? {
+        val rootfs = LinuxDistros.installedRootfs(context, distroId) ?: return null
+        val destDir = File(rootfs, "root/.cache/gamenative-open").apply { mkdirs() }
+        val script = File(destDir, "install-${sanitize(fileName)}.sh")
+        val quoted = shellQuote(guestDeb)
+        return try {
+            script.writeText(
+                """
+                #!/bin/bash
+                set -e
+                echo Installing $quoted …
+                apt-get install -y $quoted || dpkg -i $quoted
+                echo
+                read -r -p 'Press Enter to close…'
+                """.trimIndent() + "\n",
+            )
+            script.setReadable(true, false)
+            script.setExecutable(true, false)
+            "/root/.cache/gamenative-open/${script.name}"
+        } catch (e: IOException) {
+            Timber.e(e, "[LinuxFileAssociations]: deb install script failed")
+            null
+        }
+    }
+
     fun stageInGuest(context: Context, file: File, distroId: String): String? {
         guestPathForHost(context, file)?.let { return it }
         val rootfs = LinuxDistros.installedRootfs(context, distroId) ?: return null
