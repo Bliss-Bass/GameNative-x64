@@ -180,20 +180,53 @@ public class Drawable extends XResource {
             if (useSharedData) {
                 throw new IllegalStateException("cannot reallocate a shared-memory drawable");
             }
+            ByteBuffer previous = this.data;
+            int oldWidth = this.width;
+            int oldHeight = this.height;
             width = (short) newWidth;
             height = (short) newHeight;
             if (Drawable.DRAWABLE_FOR_ASR) {
                 AHBImage g = new AHBImage((short) newWidth, (short) newHeight);
                 this.texture = g;
                 this.data = g.getVirtualData();
+                // Opaque white — zeroed buffers show as a black strip beside GTK content that
+                // has not yet painted the full ConfigureNotify size (common after freeform resize).
+                fillOpaqueWhite();
             } else {
                 this.texture = new Texture();
                 this.data = ByteBuffer.allocateDirect(newWidth * newHeight * 4).order(ByteOrder.LITTLE_ENDIAN);
+                // Keep the last painted frame scaled to the new size so freeform resize
+                // does not flash a blank/white buffer before the guest Expose redraw.
+                if (previous != null && oldWidth > 0 && oldHeight > 0) {
+                    scaleCopy(previous, oldWidth, oldHeight, this.data, newWidth, newHeight);
+                    forceUpdate();
+                } else {
+                    fillOpaqueWhite();
+                }
             }
-            // Opaque white — zeroed buffers show as a black strip beside GTK content that
-            // has not yet painted the full ConfigureNotify size (common after freeform resize).
-            fillOpaqueWhite();
         }
+    }
+
+    private static void scaleCopy(
+            ByteBuffer src, int srcW, int srcH, ByteBuffer dst, int dstW, int dstH) {
+        src.rewind();
+        dst.clear();
+        for (int y = 0; y < dstH; y++) {
+            int sy = y * srcH / dstH;
+            int srcRow = sy * srcW * 4;
+            int dstRow = y * dstW * 4;
+            for (int x = 0; x < dstW; x++) {
+                int sx = x * srcW / dstW;
+                int si = srcRow + sx * 4;
+                int di = dstRow + x * 4;
+                dst.put(di, src.get(si));
+                dst.put(di + 1, src.get(si + 1));
+                dst.put(di + 2, src.get(si + 2));
+                dst.put(di + 3, src.get(si + 3));
+            }
+        }
+        src.rewind();
+        dst.rewind();
     }
 
     private void fillOpaqueWhite() {

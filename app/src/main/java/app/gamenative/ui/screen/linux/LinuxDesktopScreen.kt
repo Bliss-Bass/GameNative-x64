@@ -89,6 +89,7 @@ fun LinuxDesktopScreen(
     // captionBar + status/nav/cutout so onSizeChanged is the true client area.
     // Open once; later size changes call session.resize so GTK reflows (not presenter-scale).
     var contentSize by remember { mutableStateOf(IntSize.Zero) }
+    var appliedSize by remember { mutableStateOf(IntSize.Zero) }
 
     LaunchedEffect(key, contentSize) {
         if (contentSize.width < MIN_SESSION_PX || contentSize.height < MIN_SESSION_PX) {
@@ -103,26 +104,32 @@ fun LinuxDesktopScreen(
             if (contentSize.width < MIN_SESSION_PX || contentSize.height < MIN_SESSION_PX) {
                 return@LaunchedEffect
             }
-            Timber.i(
-                "[LinuxDesktopScreen]: resizing session to content %dx%d",
-                contentSize.width,
-                contentSize.height,
-            )
-            active.resize(contentSize.width, contentSize.height)
+            if (contentSize != appliedSize) {
+                Timber.i(
+                    "[LinuxDesktopScreen]: resizing session to content %dx%d",
+                    contentSize.width,
+                    contentSize.height,
+                )
+                active.resize(contentSize.width, contentSize.height)
+                appliedSize = contentSize
+            }
             // Trailing verifies: freeform often posts another size after the drag ends;
             // session also reconciles against the live view, but this catches Compose-only
-            // updates when the SurfaceView size lagged.
+            // updates when the SurfaceView size lagged. Skip a no-op resize — each one
+            // used to restart Expose rounds and blink the guest.
             for (verifyDelay in FRAME_VERIFY_DELAYS_MS) {
                 delay(verifyDelay)
                 if (contentSize.width < MIN_SESSION_PX || contentSize.height < MIN_SESSION_PX) {
                     return@LaunchedEffect
                 }
+                if (contentSize == appliedSize) continue
                 Timber.d(
                     "[LinuxDesktopScreen]: verify frame still %dx%d",
                     contentSize.width,
                     contentSize.height,
                 )
                 active.resize(contentSize.width, contentSize.height)
+                appliedSize = contentSize
             }
             return@LaunchedEffect
         }
@@ -165,6 +172,7 @@ fun LinuxDesktopScreen(
             .onSuccess { opened ->
                 withContext(Dispatchers.IO) { LinuxSessions.applyScale(context, key, metrics.densityDpi) }
                 LinuxSessions.attach(key)
+                appliedSize = contentSize
                 session = opened
             }
             .onFailure { error = it.message }

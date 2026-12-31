@@ -194,8 +194,8 @@ android {
         buildConfigField("boolean", "XR_BUILD", "false")
         buildConfigField("boolean", "MODERN_XR", "false")
 
-        versionCode = 167
-        versionName = "1.2.2"
+        versionCode = 172
+        versionName = "1.2.7"
 
         buildConfigField("boolean", "GOLD", "false")
         buildConfigField("boolean", "BLISS_PORT_DEBUG", "false")

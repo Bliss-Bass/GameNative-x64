@@ -1,16 +1,24 @@
 package app.gamenative.linux
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Build
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Gravity
+import android.view.PixelCopy
+import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.PopupWindow
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import app.gamenative.data.TouchGestureConfig
@@ -45,9 +53,21 @@ class LinuxXServerView(
 ) : FrameLayout(context) {
 
     private val xServerView = XServerView(context, xServer, "vulkan")
+    private val freezeView = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.FIT_XY
+        visibility = GONE
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     private val touchpadView: TouchpadView
     private val frameHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pendingFrameNotify: Runnable? = null
+    private var pendingUnfreeze: Runnable? = null
+    private var freezeBitmap: Bitmap? = null
+    private var freezeCopyPending = false
+    private var freezePopup: PopupWindow? = null
+    private val cacheFrameTick = Runnable { cacheLastFrame() }
 
     /**
      * Fired (debounced) when this view's pixel size changes — the freeform client area.
@@ -69,9 +89,9 @@ class LinuxXServerView(
         // Vulkan surface and X screen briefly disagree after a resize → black strips.
         (xServerView.renderer as? VulkanRenderer)?.apply {
             setEffect(VulkanRenderer.EFFECT_NONE, 0f, VulkanRenderer.SCALE_STRETCH)
-            // Undersized GTK Present buffers draw at pixmap size; white clear matches
-            // Drawable.reallocate fill so gutters are not opaque black letterbox strips.
-            setClearColor(1f, 1f, 1f, 1f)
+            // Match the session's black client area. A white clear flashes the whole
+            // freeform window on first present and again whenever the surface recreates.
+            setClearColor(0f, 0f, 0f, 1f)
         }
         touchpadView = TouchpadView(context, xServer, /* capturePointerOnExternalMouse = */ true).apply {
             setTouchscreenMode(true)
@@ -117,12 +137,23 @@ class LinuxXServerView(
         // Freeform resizes change the Vulkan surface and Compose client area on slightly
         // different clocks; refresh present + pointer maps whenever the view settles.
         if (w > 0 && h > 0) {
-            syncSurfaceToFrame(w, h)
+            // First layout has no guest frame yet, so lock the buffer immediately.
+            // Later freeform resizes keep the current surface stretched until the drag
+            // settles — setFixedSize recreates the buffer and blanks the window.
+            if (oldw <= 0 || oldh <= 0) {
+                syncSurfaceToFrame(w, h)
+            } else {
+                // SurfaceView blanks while the Vulkan swapchain follows the new size.
+                // Hold the last painted frame over that gap in a popup so it stays
+                // above the SurfaceView hole.
+                showFrozenFrame()
+            }
             touchpadView.refreshScreenXform()
             (xServerView.renderer as? VulkanRenderer)?.onScreenInfoChanged()
             pendingFrameNotify?.let { frameHandler.removeCallbacks(it) }
             val notify = Runnable {
                 pendingFrameNotify = null
+                syncSurfaceToFrame(w, h)
                 onFrameSizeChanged?.invoke(w, h)
             }
             pendingFrameNotify = notify
@@ -192,12 +223,15 @@ class LinuxXServerView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         xServerView.onResume()
+        scheduleFrameCache()
         // Focus for physical keys without raising soft IME chrome.
         requestFocus()
     }
 
     override fun onDetachedFromWindow() {
+        frameHandler.removeCallbacks(cacheFrameTick)
         hideIme()
+        hideFrozenFrame()
         xServerView.onPause()
         super.onDetachedFromWindow()
     }
@@ -392,6 +426,10 @@ class LinuxXServerView(
     fun release() {
         pendingFrameNotify?.let { frameHandler.removeCallbacks(it) }
         pendingFrameNotify = null
+        pendingUnfreeze?.let { frameHandler.removeCallbacks(it) }
+        pendingUnfreeze = null
+        frameHandler.removeCallbacks(cacheFrameTick)
+        hideFrozenFrame()
         onFrameSizeChanged = null
         runCatching { hideIme() }
         runCatching { xServerView.onPause() }
@@ -409,6 +447,100 @@ class LinuxXServerView(
             (xServerView.renderer as? VulkanRenderer)?.surfaceWidth ?: -1,
             (xServerView.renderer as? VulkanRenderer)?.surfaceHeight ?: -1,
         )
+        scheduleUnfreeze()
+    }
+
+    /** Cover the SurfaceView with the cached frame while a freeform resize blanks it. */
+    private fun showFrozenFrame() {
+        val bitmap = freezeBitmap ?: return
+        if (width < 64 || height < 64) return
+        freezeView.setImageBitmap(bitmap)
+        freezeView.visibility = VISIBLE
+        val popup = freezePopup ?: PopupWindow(
+            freezeView,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            false,
+        ).apply {
+            isTouchable = false
+            isFocusable = false
+            isClippingEnabled = false
+            elevation = 24f
+            freezePopup = this
+        }
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        if (popup.isShowing) {
+            popup.update(loc[0], loc[1], width, height)
+        } else {
+            popup.width = width
+            popup.height = height
+            popup.showAtLocation(this, Gravity.NO_GRAVITY, loc[0], loc[1])
+        }
+        pendingUnfreeze?.let { frameHandler.removeCallbacks(it) }
+        pendingUnfreeze = null
+        Timber.i("[LinuxXServerView]: holding last frame across resize")
+    }
+
+    private fun scheduleFrameCache() {
+        frameHandler.removeCallbacks(cacheFrameTick)
+        frameHandler.postDelayed(cacheFrameTick, FRAME_CACHE_DELAY_MS)
+    }
+
+    private fun cacheLastFrame() {
+        if (freezePopup?.isShowing == true || freezeCopyPending) {
+            scheduleFrameCache()
+            return
+        }
+        val srcW = xServerView.width
+        val srcH = xServerView.height
+        if (srcW < 64 || srcH < 64) {
+            scheduleFrameCache()
+            return
+        }
+        val bitmap = freezeBitmap?.takeIf { it.width == srcW && it.height == srcH }
+            ?: Bitmap.createBitmap(srcW, srcH, Bitmap.Config.ARGB_8888).also { freezeBitmap = it }
+        freezeCopyPending = true
+        try {
+            val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
+                freezeCopyPending = false
+                if (result != PixelCopy.SUCCESS) {
+                    Timber.w("[LinuxXServerView]: frame cache copy failed %d", result)
+                }
+                scheduleFrameCache()
+            }
+            val window = (context as? Activity)?.window
+            if (window != null) {
+                val loc = IntArray(2)
+                xServerView.getLocationInWindow(loc)
+                val src = Rect(loc[0], loc[1], loc[0] + srcW, loc[1] + srcH)
+                PixelCopy.request(window, src, bitmap, listener, frameHandler)
+            } else {
+                PixelCopy.request(xServerView, bitmap, listener, frameHandler)
+            }
+        } catch (t: Throwable) {
+            freezeCopyPending = false
+            Timber.w(t, "[LinuxXServerView]: frame cache copy failed")
+            scheduleFrameCache()
+        }
+    }
+
+    private fun scheduleUnfreeze() {
+        pendingUnfreeze?.let { frameHandler.removeCallbacks(it) }
+        val hide = Runnable {
+            pendingUnfreeze = null
+            hideFrozenFrame()
+            scheduleFrameCache()
+        }
+        pendingUnfreeze = hide
+        // Give the resized swapchain a couple of presents before dropping the snapshot.
+        frameHandler.postDelayed(hide, UNFREEZE_DELAY_MS)
+    }
+
+    private fun hideFrozenFrame() {
+        freezePopup?.dismiss()
+        freezeView.visibility = GONE
+        freezeView.setImageBitmap(null)
     }
 
     /**
@@ -570,6 +702,8 @@ class LinuxXServerView(
 
     companion object {
         private const val FRAME_NOTIFY_DEBOUNCE_MS = 100L
+        private const val UNFREEZE_DELAY_MS = 400L
+        private const val FRAME_CACHE_DELAY_MS = 350L
         private const val SCROLL_STEP_PX = 48f
         /** X11 XK_Return */
         private const val XK_RETURN = 65293

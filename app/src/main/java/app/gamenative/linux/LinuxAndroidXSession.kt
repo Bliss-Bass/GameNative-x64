@@ -59,11 +59,15 @@ class LinuxAndroidXSession private constructor(
     private val pendingReconcileRuns = mutableListOf<Runnable>()
     /** Bumps whenever [resize] is called so in-flight reconcile rounds abort. */
     private var reconcileGeneration = 0
+    /** Last generation that already sent ConfigureNotify+Expose after geometry matched. */
+    private var reannouncedGeneration = -1
+    private var lastAppliedW = 0
+    private var lastAppliedH = 0
     @Volatile private var targetFrameW = 0
     @Volatile private var targetFrameH = 0
     /**
-     * While uptime is below this, ignore geometry snap-backs. Freeform resize reallocates a
-     * blank drawable; GTK then Presents once; an immediate snap would blank the buffer again.
+     * While uptime is below this, ignore geometry snap-backs. Freeform resize reallocates the
+     * drawable; GTK then Presents once; an immediate snap would reallocate again before paint.
      * Reconcile rounds after this grace re-fit so the guest still fills the frame.
      */
     @Volatile
@@ -362,15 +366,23 @@ class LinuxAndroidXSession private constructor(
             (vr.surfaceWidth == fw && vr.surfaceHeight == fh) ||
             (vr.surfaceWidth <= 0 || vr.surfaceHeight <= 0)
         if (screenMatches && guestsFill && surfaceMatches) {
-            Timber.i(
-                "[LinuxAndroidXSession]: reconcile round %d ok %dx%d (reannounce)",
-                round, w.toInt(), h.toInt(),
-            )
-            // X geometry already matches, but Present may still be the pre-resize size.
-            // ConfigureNotify+Expose only — do not nudge/reallocate (that whites out GTK).
             suppressGeometryFitUntilMs = 0L
-            reannounceTopLevels(server)
-            refreshPresentMaps(server)
+            // One Expose after settle is enough for a stale GTK Present. Repeating it on
+            // every round redraws the guest and blinks the freeform window for ~2.5s.
+            if (reannouncedGeneration != reconcileGeneration) {
+                reannouncedGeneration = reconcileGeneration
+                Timber.i(
+                    "[LinuxAndroidXSession]: reconcile round %d ok %dx%d (reannounce)",
+                    round, w.toInt(), h.toInt(),
+                )
+                reannounceTopLevels(server)
+                refreshPresentMaps(server)
+            } else {
+                Timber.i(
+                    "[LinuxAndroidXSession]: reconcile round %d ok %dx%d",
+                    round, w.toInt(), h.toInt(),
+                )
+            }
             return
         }
 
@@ -738,8 +750,12 @@ class LinuxAndroidXSession private constructor(
                 server.screenInfo.height == hs &&
                 topLevelsFillScreen(server, ws, hs)
         if (already) {
+            // Compose verify delays re-report the same client size. Re-running present
+            // refresh and five Expose rounds is what keeps the window blinking after show.
+            if (w == lastAppliedW && h == lastAppliedH) return
+            lastAppliedW = w
+            lastAppliedH = h
             refreshPresentMaps(server)
-            // Still run a couple of late checks — a subsequent GTK configure can undo the fill.
             reconcileGeneration += 1
             cancelPendingMapRefits()
             suppressGeometryFitUntilMs = android.os.SystemClock.uptimeMillis() + RESIZE_FIT_GRACE_MS
@@ -755,6 +771,8 @@ class LinuxAndroidXSession private constructor(
             h,
         )
         reconcileGeneration += 1
+        lastAppliedW = w
+        lastAppliedH = h
         cancelPendingMapRefits()
         suppressGeometryFitUntilMs = android.os.SystemClock.uptimeMillis() + RESIZE_FIT_GRACE_MS
         try {
